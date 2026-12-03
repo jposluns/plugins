@@ -7,20 +7,20 @@
   "plugins": [
     {
       "name": "secureconfig",
-      "description": "The secureconfig plugin, as a versioned zip from secureconfig.ai.",
+      "description": "SecureConfig: vendor-sourced guides for setting the services, tools and platforms AI-assisted projects run to the most appropriate secure settings, including but not limited to network exposure, TLS, logins and MFA, secrets, limits, audit logging and outbound controls, each line traced to a vendor page.",
       "source": {
         "source": "archive",
-        "url": "https://secureconfig.ai/downloads/secureconfig-plugin-1.0.1395.zip",
-        "sha256": "e14435156e995a250f1dd52597297ead221cc16ad9dedf17712c5755c6f3cd79"
+        "url": "https://secureconfig.ai/downloads/secureconfig-plugin-1.0.1422.zip",
+        "sha256": "7bfd28dcf02247e8706f43f0e7e5040ef2d4d8ad84b60bb9aabf1abb0ac444d6"
       }
     },
     {
       "name": "auditthis",
-      "description": "The auditthis plugin, as a versioned zip from auditthis.ai.",
+      "description": "The AuditThis method: plan, run, or scope an evidence-based assessment of anything a person wants to audit, against openly published security, governance, privacy, and quality references.",
       "source": {
         "source": "archive",
-        "url": "https://auditthis.ai/downloads/auditthis-plugin-2.21.5.zip",
-        "sha256": "7c880108ce73459591dfbe0ce892bb5cd69df0d960885d6c65574a3abef3d833"
+        "url": "https://auditthis.ai/downloads/auditthis-plugin-2.21.7.zip",
+        "sha256": "7450b7c617183c60e82d628a30437d717b7b062bedeb11437a9eabbaac61c551"
       }
     }
   ]

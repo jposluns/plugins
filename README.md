@@ -140,9 +140,9 @@ pinned.
 <!-- checksums:begin -->
 | File | What it is | SHA-256 |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | `639a60b4a44dac9eab1503999221001b58f3d39ce4b6c4247bd83d07eef3678f` |
-| `secureconfig-plugin-1.0.1395.zip` | the `secureconfig` plugin | `e14435156e995a250f1dd52597297ead221cc16ad9dedf17712c5755c6f3cd79` |
-| `auditthis-plugin-2.21.5.zip` | the `auditthis` plugin | `7c880108ce73459591dfbe0ce892bb5cd69df0d960885d6c65574a3abef3d833` |
+| `.claude-plugin/marketplace.json` | the marketplace file | `399197086a12383e704675799242eff5976ad5cc5e529e4a76c77d4963ea17d6` |
+| `secureconfig-plugin-1.0.1422.zip` | the `secureconfig` plugin | `7bfd28dcf02247e8706f43f0e7e5040ef2d4d8ad84b60bb9aabf1abb0ac444d6` |
+| `auditthis-plugin-2.21.7.zip` | the `auditthis` plugin | `7450b7c617183c60e82d628a30437d717b7b062bedeb11437a9eabbaac61c551` |
 <!-- checksums:end -->
 
 The table and `SHA256SUMS` are in this repository, beside the list. They show

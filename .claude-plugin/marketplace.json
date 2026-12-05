@@ -19,8 +19,8 @@
       "description": "The AuditThis method: plan, run, or scope an evidence-based assessment of anything a person wants to audit, against openly published security, governance, privacy, and quality references.",
       "source": {
         "source": "archive",
-        "url": "https://auditthis.ai/downloads/auditthis-plugin-2.21.7.zip",
-        "sha256": "7450b7c617183c60e82d628a30437d717b7b062bedeb11437a9eabbaac61c551"
+        "url": "https://auditthis.ai/downloads/auditthis-plugin-2.22.2.zip",
+        "sha256": "dfe5cdf499fcdef83953e16f89c9e447b2b3efe6e4dec782fd1446f0455072bc"
       }
     }
   ]

@@ -49,10 +49,17 @@ The checker checks that:
   field: a held entry is not added, and an entry that `main` holds as a zip
   does not become held again;
 - a zip source is an https URL on a known host, its file name is
-  `<entry name>-plugin-<version>.zip`, and its SHA-256 matches the one
+  `<project>-plugin-<version>.zip`, and its SHA-256 matches the one
   `release` row for that artifact and version at
   https://posluns.dev/hashes.txt. The file name ties an entry to its project:
-  the `auditthis` entry cannot point at the zip of another project;
+  the `auditthis` entry cannot point at the zip of another project. Zips are
+  named after the project (owner ruling, 2026-12-12). The project of an entry
+  is its name, unless the checker's `ENTRY_PROJECTS` table gives it another
+  one: the `opf` entry belongs to the `opfiles` project and takes
+  `opfiles-plugin-<version>.zip`. An entry named after a project is refused
+  when the list also holds an entry that the table gives that project, so two
+  entries never take the same project's zip: an `opfiles` entry is refused
+  beside the `opf` entry, and passes in a list without it;
 - compared with the list on `main`, no entry is removed or renamed, the zip of
   an entry stays on the host that it has on `main`, and its version is not
   lower than the version on `main`. A new entry may use any known host;

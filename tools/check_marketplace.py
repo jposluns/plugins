@@ -55,10 +55,19 @@ What it checks:
      that holds only description and version, both text. Any other field is
      refused, so that a pull request cannot add a field that no rule here
      judges.
- 11. An archive entry is tied to its project by its name: the artifact in the
-     zip file name is the entry name followed by "-plugin". The entry
-     auditthis takes auditthis-plugin-<version>.zip, and no other project's
-     zip.
+ 11. An archive entry is tied to its project: the artifact in the zip file
+     name is the project followed by "-plugin", so the zip is
+     <project>-plugin-<version>.zip (owner ruling, 2026-12-12: zips are
+     named after the project). The project of an entry is its name, unless
+     ENTRY_PROJECTS gives it another one: the entry opf belongs to the project
+     opfiles and takes opfiles-plugin-<version>.zip. The entry auditthis takes
+     auditthis-plugin-<version>.zip, and no other project's zip. An entry
+     named after a project is refused when another entry of the same list
+     belongs to that project through ENTRY_PROJECTS, so two entries never
+     take the same project's zip: an entry opfiles is refused beside the
+     entry opf, and passes in a list without it. ENTRY_PROJECTS is part of
+     this file, so only a reviewed change to the checker can add to it, and
+     an entry holds no field for it (rule 9).
  12. With --base FILE, the file is compared with the base branch's file.
      Every entry name of the base file is still in the file, so an entry is
      not removed or renamed. For an archive entry that is also an archive
@@ -79,7 +88,7 @@ it does not compare the entry name with the plugin's own plugin.json, and it
 does not run "claude plugin validate". It does not check that the file has
 its own row in hashes.txt; that row is added after the change is merged. It
 finds a zip's row by the artifact and version in the file name alone; rule 11
-ties the artifact to the entry name. It does not know what a project's digest
+ties the artifact to the project. It does not know what a project's digest
 covers (the head of hashes.txt says), so it does not refuse a row whose
 digest covers another file than the zip; the sha256 must still equal the
 row's. Rule 12 compares the host of a url with the base file, not its path.
@@ -164,9 +173,17 @@ METADATA_FIELDS = frozenset({"description", "version"})
 METADATA_FIELDS_PROBLEM = '"metadata" holds only description and version'
 OWNER_FIELDS = frozenset({"name", "email", "url"})
 OWNER_FIELDS_PROBLEM = '"owner" holds only name, email and url'
-# Rule 11: the artifact of an entry's zip is the entry name followed by this
-# text, so that an entry cannot point at another project's zip.
+# Rule 11: the artifact of an entry's zip is the entry's project followed by
+# this text, so that an entry cannot point at another project's zip
+# (owner ruling, 2026-12-12: zips are named after the project).
 ARTIFACT_SUFFIX = "-plugin"
+# Rule 11: the project of each entry whose name is not the project's name, by
+# entry name. An entry whose name is not here belongs to the project of that
+# name. The table is kept here and not in the entry, because rule 9 lets an
+# entry hold only name, description and source; being part of this file, it
+# changes only in a reviewed change to the checker. Each project is given to
+# one entry at most, and a project here is not itself a key.
+ENTRY_PROJECTS = {"opf": "opfiles"}
 # Rule 12: the comparison with the base branch's file (--base). The base file
 # is not judged here; it must still be a list that can be compared with.
 BASE_PROBLEM = ("base: the base branch's marketplace file is not a list whose entries each "
@@ -510,6 +527,27 @@ def _compare_with_base(url, version, base):
     return problems
 
 
+def entry_project(name):
+    """Return the project of an entry name (rule 11).
+
+    The project is the name, unless ENTRY_PROJECTS gives the name another
+    project.
+    """
+    return ENTRY_PROJECTS.get(name, name)
+
+
+def project_owners(name, names):
+    """Return the other entry names of the list whose project is the entry name (rule 11).
+
+    names holds every entry name of the list. An entry named after a project
+    is refused only when another entry of the same list belongs to that
+    project through ENTRY_PROJECTS, so that two entries never take the same
+    project's zip. With no such entry in the list, the name passes.
+    """
+    return sorted(key for key in names
+                  if key != name and ENTRY_PROJECTS.get(key) == name)
+
+
 def _check_archive(source, label, problems, hashes, name=None, base=None):
     """Check an archive source.
 
@@ -522,9 +560,12 @@ def _check_archive(source, label, problems, hashes, name=None, base=None):
         url_problem = ('"url" file name {} is not of the form <artifact>-<version>.zip (the '
                        'version is the last part after a "-" and starts with a digit)'.format(
                            file_name))
-    if not url_problem and name is not None and named[0] != name + ARTIFACT_SUFFIX:
-        url_problem = ('"url" file name {0} must be {1}{2}-<version>.zip: the artifact is the '
-                       'entry name followed by "{2}"'.format(file_name, name, ARTIFACT_SUFFIX))
+    if not url_problem and name is not None:
+        project = entry_project(name)
+        if named[0] != project + ARTIFACT_SUFFIX:
+            url_problem = ('"url" file name {0} must be {1}{2}-<version>.zip: the artifact is '
+                           'the project of the entry ({1}) followed by "{2}"'.format(
+                               file_name, project, ARTIFACT_SUFFIX))
     if url_problem:
         problems.append("{}: {}".format(label, url_problem))
     else:
@@ -687,6 +728,10 @@ def check_marketplace(raw, load_hashes, base_raw=None):
 
     hashes = _Hashes(load_hashes)
     seen = set()
+    # Rule 11: every entry name of the list, so that an entry named after a project
+    # is refused when another entry of the list belongs to that project.
+    names = {entry["name"] for entry in plugins
+             if isinstance(entry, dict) and isinstance(entry.get("name"), str)}
     for index, entry in enumerate(plugins):
         label = "plugins[{}]".format(index)
         if not isinstance(entry, dict):
@@ -706,6 +751,12 @@ def check_marketplace(raw, load_hashes, base_raw=None):
                     label, name))
             seen.add(name)
             tied = name
+            owners = project_owners(name, names)
+            if owners:
+                problems.append("{}: the entry {} of this list belongs to the project {} "
+                                "(ENTRY_PROJECTS), so an entry named {} is not accepted "
+                                "beside it: two entries never take the same project's "
+                                "zip".format(label, ", ".join(owners), name, name))
         extra = sorted(str(key) for key in set(entry) - ENTRY_FIELDS)
         if extra:
             problems.append("{}: {}; field(s) not accepted: {}".format(
@@ -1087,7 +1138,7 @@ def _changed(path, value=_DROP):
 
 
 def self_test():
-    global _https_get, DEFAULT_PATH, DEFAULT_README, DEFAULT_SUMS, HELD_ENTRIES
+    global _https_get, DEFAULT_PATH, DEFAULT_README, DEFAULT_SUMS, HELD_ENTRIES, ENTRY_PROJECTS
     results = []
 
     def record(name, passed, detail=""):
@@ -1145,6 +1196,7 @@ def self_test():
     real_get = _https_get
     real_paths = DEFAULT_PATH, DEFAULT_README, DEFAULT_SUMS
     real_held = HELD_ENTRIES
+    real_projects = ENTRY_PROJECTS
 
     def no_network(url):
         raise HashesError("the self-test tried to use the network: {}".format(url))
@@ -1152,8 +1204,11 @@ def self_test():
     _https_get = no_network
     try:
         # No entry is held, whatever HELD_ENTRIES ships with, except in the
-        # cases for owner decision D-165, which set their own.
+        # cases for owner decision D-165, which set their own. Every entry is
+        # its own project, whatever ENTRY_PROJECTS ships with, except in the
+        # cases for rule 11, which set their own.
         HELD_ENTRIES = {}
+        ENTRY_PROJECTS = {}
         entry = ("plugins", _ENTRY)
         source = entry + ("source",)
         where = "plugins[0] (beta)"
@@ -1516,8 +1571,9 @@ def self_test():
             got = split_archive_name(name)
             record("file name {} gives {}".format(name, wanted), got == wanted, repr(got))
 
-        # Rule 11: the artifact in the zip file name is the entry name and "-plugin".
-        record('the artifact of an entry is its name followed by "-plugin"',
+        # Rule 11: the artifact in the zip file name is the entry's project and
+        # "-plugin". With no ENTRY_PROJECTS row, the project is the entry name.
+        record('the artifact of an entry is its project followed by "-plugin"',
                ARTIFACT_SUFFIX == "-plugin", repr(ARTIFACT_SUFFIX))
         tied = "must be beta-plugin-<version>.zip"
         for name in ("gamma-plugin-1.0.0.zip", "beta-1.0.0.zip", "beta-skill-1.0.0.zip",
@@ -1549,6 +1605,83 @@ def self_test():
         refused("the published aiqt 1.0.0 zip under the entry name aiqt: the artifact is not "
                 "aiqt-plugin", _sample(url=_SAMPLE_PRE_URL, sha256=_SAMPLE_PRE_SHA, name="aiqt"),
                 "must be aiqt-plugin-<version>.zip", hashes=_SAMPLE)
+
+        # Rule 11 with ENTRY_PROJECTS: the zip is named after the entry's project.
+        shipped_projects = sorted(real_projects.items())
+        record("each row that ENTRY_PROJECTS ships with ({}) gives an entry name another "
+               "project, both in the form of a name, each project to one entry, and no "
+               "project is itself a row".format(shipped_projects),
+               all(isinstance(key, str) and isinstance(value, str)
+                   and NAME_RE.fullmatch(key) and NAME_RE.fullmatch(value) and key != value
+                   and value not in real_projects for key, value in shipped_projects)
+               and len(set(real_projects.values())) == len(real_projects),
+               repr(shipped_projects))
+        record("ENTRY_PROJECTS ships with the entry opf in the project opfiles",
+               real_projects.get("opf") == "opfiles", repr(real_projects.get("opf")))
+        ENTRY_PROJECTS = {"beta": "delta"}
+        projects_row = _row("delta-plugin", "1.0.0", _SHA_A)
+        delta_url = "https://posluns.dev/downloads/delta-plugin-1.0.0.zip"
+        got = (entry_project("beta"), entry_project("other"), entry_project("delta"))
+        record("the project of an entry is its ENTRY_PROJECTS row, else its name",
+               got == ("delta", "other", "delta"), repr(got))
+        got = (project_owners("delta", {"beta", "delta"}), project_owners("delta", {"delta"}),
+               project_owners("beta", {"beta", "delta"}), project_owners("other", {"beta"}))
+        record("an entry name has an owner only when another entry of the list belongs to "
+               "the project of that name", got == (["beta"], [], [], []), repr(got))
+        clean("the entry beta with the zip of its project delta",
+              _changed(source + ("url",), delta_url), hashes=projects_row, lookups=1)
+        refused("the entry beta with the zip of its own name, when its project is delta",
+                _fixture(), "must be delta-plugin-<version>.zip: the artifact is the project "
+                "of the entry (delta)")
+        refused("the entry beta with the zip of another project",
+                _changed(source, {"source": "archive", "url": _OTHER_URL, "sha256": _SHA_B}),
+                "must be delta-plugin-<version>.zip")
+        clean("an entry named delta with the zip of delta, when the list holds no entry "
+              "beta", _changed(entry, {"name": "delta", "source": {
+                  "source": "archive", "url": delta_url, "sha256": _SHA_A}}),
+              hashes=projects_row, lookups=1)
+        document = _changed(source + ("url",), delta_url)
+        document["plugins"].append({"name": "delta", "source": {
+            "source": "archive", "url": delta_url, "sha256": _SHA_A}})
+        refused("an entry named delta beside the entry beta, whose project is delta",
+                document, "plugins[1] (delta): the entry beta of this list belongs to the "
+                "project delta (ENTRY_PROJECTS)", hashes=projects_row)
+        document["plugins"].reverse()
+        refused("an entry named delta before the entry beta, whose project is delta",
+                document, "plugins[0] (delta): the entry beta of this list belongs to the "
+                "project delta (ENTRY_PROJECTS)", hashes=projects_row)
+        document = _changed(source + ("url",), delta_url)
+        document["plugins"].append({"name": "other", "source": {
+            "source": "archive", "url": _OTHER_URL, "sha256": _SHA_B}})
+        clean("the entry beta in the project delta beside the entry other in its own project",
+              document, hashes=projects_row + _row("other-plugin", "1.0.0", _SHA_B), lookups=1)
+        ENTRY_PROJECTS = real_projects
+        opfiles_row = _row("opfiles-plugin", "1.0.0", _SHA_A)
+        opf_url = "https://opfiles.ai/downloads/opfiles-plugin-1.0.0.zip"
+        clean("the entry opf with the zip opfiles-plugin-1.0.0.zip",
+              _changed(entry, {"name": "opf", "source": {
+                  "source": "archive", "url": opf_url, "sha256": _SHA_A}}),
+              hashes=opfiles_row, lookups=1)
+        refused("the entry opf with the zip opf-plugin-1.0.0.zip",
+                _changed(entry, {"name": "opf", "source": {
+                    "source": "archive",
+                    "url": "https://opfiles.ai/downloads/opf-plugin-1.0.0.zip",
+                    "sha256": _SHA_A}}),
+                "must be opfiles-plugin-<version>.zip",
+                hashes=_row("opf-plugin", "1.0.0", _SHA_A))
+        clean("an entry named opfiles alone with the zip opfiles-plugin-1.0.0.zip",
+              _changed(entry, {"name": "opfiles", "source": {
+                  "source": "archive", "url": opf_url, "sha256": _SHA_A}}),
+              hashes=opfiles_row, lookups=1)
+        document = _changed(entry, {"name": "opf", "source": {
+            "source": "archive", "url": opf_url, "sha256": _SHA_A}})
+        document["plugins"].append({"name": "opfiles", "source": {
+            "source": "archive", "url": opf_url, "sha256": _SHA_A}})
+        refused("an entry named opfiles beside the entry opf, both with "
+                "opfiles-plugin-1.0.0.zip", document,
+                "plugins[1] (opfiles): the entry opf of this list belongs to the project "
+                "opfiles (ENTRY_PROJECTS)", hashes=opfiles_row)
+        ENTRY_PROJECTS = {}
 
         # hashes.txt lookups, with rows copied from the published list.
         clean("the auditthis-plugin 2.14.0 entry with the published rows", _sample(),
@@ -2337,6 +2470,7 @@ def self_test():
         _https_get = real_get
         DEFAULT_PATH, DEFAULT_README, DEFAULT_SUMS = real_paths
         HELD_ENTRIES = real_held
+        ENTRY_PROJECTS = real_projects
 
     failed = [item for item in results if not item[1]]
     for name, passed, detail in results:

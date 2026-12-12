@@ -23,9 +23,15 @@ does not hold.
 - [ ] The entry holds only `name`, `description` and `source`, and the source
       is an archive source (owner ruling D-164).
 - [ ] The archive source is an https URL on an allow-listed host. Its file name
-      is `<entry name>-plugin-<version>.zip`, and its `sha256` equals the one
+      is `<project>-plugin-<version>.zip`, and its `sha256` equals the one
       `release` row for that artifact and version in
       https://posluns.dev/hashes.txt.
+      The project is the entry name, unless `ENTRY_PROJECTS` in
+      `tools/check_marketplace.py` gives the entry another one (owner ruling,
+      2026-12-12: zips are named after the project). An entry named after a
+      project is refused when the list also holds an entry that
+      `ENTRY_PROJECTS` gives that project: an `opfiles` entry is refused beside
+      the `opf` entry, and passes in a list without it.
 - [ ] For an entry that `main` already holds as a zip: the host of the URL is
       the one on `main`, and the version is not lower than the one on `main`.
 

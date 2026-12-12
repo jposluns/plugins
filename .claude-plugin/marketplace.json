@@ -22,6 +22,15 @@
         "url": "https://auditthis.ai/downloads/auditthis-plugin-2.22.3.zip",
         "sha256": "494a1e8a634779da8479b395cc9b02b208aff6f757e393ebd3736e76d9b6564c"
       }
+    },
+    {
+      "name": "cleanlanguage",
+      "description": "Draft, rewrite, proofread, adapt, and audit prose to the Clean Language editorial standard.",
+      "source": {
+        "source": "archive",
+        "url": "https://cleanlanguage.ai/downloads/cleanlanguage-plugin-1.0.18.zip",
+        "sha256": "c652be9a37e7632819d231593782d95ad048c0410247f9cfe1e0e62451bf881a"
+      }
     }
   ]
 }

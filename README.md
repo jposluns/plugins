@@ -147,8 +147,8 @@ pinned.
 <!-- checksums:begin -->
 | File | What it is | SHA-256 |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | `61d4f30ab13c09390a44cb64ef922b3880abd6d86e917ebb576db8e99669864c` |
-| `secureconfig-plugin-1.0.1422.zip` | the `secureconfig` plugin | `7bfd28dcf02247e8706f43f0e7e5040ef2d4d8ad84b60bb9aabf1abb0ac444d6` |
+| `.claude-plugin/marketplace.json` | the marketplace file | `b57cc6ff6e3b1004c89acfdab4b77d2337dc06a29e14e4dda15db799d94235a1` |
+| `secureconfig-plugin-1.1.2.zip` | the `secureconfig` plugin | `1ddd6b1bb61302205fa169613b5df2a439493be3036ca4efc3a9c211d1407083` |
 | `auditthis-plugin-2.24.0.zip` | the `auditthis` plugin | `17f60f5a95fdcfa00ebfbff24d6692ba208c4dcd229243902df317b301d7f47a` |
 | `cleanlanguage-plugin-1.0.18.zip` | the `cleanlanguage` plugin | `c652be9a37e7632819d231593782d95ad048c0410247f9cfe1e0e62451bf881a` |
 <!-- checksums:end -->

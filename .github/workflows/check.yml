@@ -68,6 +68,10 @@ jobs:
         shell: bash
         run: python3 -I -B tools/check_marketplace.py --self-test
 
+      - name: Release gate self-test
+        shell: bash
+        run: python3 -I -B tools/verify_plugin_folder.py --self-test
+
       # Fetch the pull request's commits into the object store. Nothing is
       # checked out, so the work tree stays the base branch.
       - name: Read the pull request's marketplace.json, README.md and SHA256SUMS as data
@@ -100,10 +104,13 @@ jobs:
       # pr-file-1 is the pull request's marketplace.json, pr-file-2 its
       # README.md and pr-file-3 its SHA256SUMS. README.md with no folder and
       # .claude-plugin/marketplace.json are the base branch's own files, from
-      # the work tree. With --base the checker refuses a removed or renamed
-      # entry, another host for an entry, a lower version of an entry, a held
-      # entry that the base branch does not hold unchanged and a changed field
-      # outside plugins.
+      # the work tree. The checker refuses every source other than a
+      # git-subdir folder of a jposluns GitHub repository pinned to a full
+      # commit. With --base it refuses a removed or renamed entry, another
+      # repository for an entry and a changed field outside plugins. The
+      # checker uses no network; the folder-equals-zip release gate
+      # (tools/verify_plugin_folder.py) needs a clone and the zip, so the
+      # release owner runs it before opening the pull request.
       - name: Check the pull request's marketplace.json, README.md and SHA256SUMS
         shell: bash
         run: |
@@ -163,6 +170,10 @@ jobs:
       - name: Checker self-test
         shell: bash
         run: python3 -I -B tools/check_marketplace.py --self-test
+
+      - name: Release gate self-test
+        shell: bash
+        run: python3 -I -B tools/verify_plugin_folder.py --self-test
 
       - name: Check main's marketplace.json, README.md and SHA256SUMS
         shell: bash

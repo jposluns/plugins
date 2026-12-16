@@ -143,7 +143,7 @@ OWNER_FIELDS_PROBLEM = '"owner" holds only name, email and url'
 # Rule 11: the project of each entry whose name is not the project's name, by
 # entry name. The repository of an entry is jposluns/<project>. Being part of
 # this file, it changes only in a reviewed change to the checker.
-ENTRY_PROJECTS = {"opf": "opfiles"}
+ENTRY_PROJECTS = {"opf": "opfiles", "aiqt": "guardrails", "aiqt-hooks": "guardrails"}
 # Rule 12.
 BASE_PROBLEM = ("base: the base branch's marketplace file is not a list whose entries each "
                 "have a name of their own, so the file could not be compared with it")
@@ -853,6 +853,14 @@ def self_test():
     refused("an entry opfiles beside the entry opf",
             _doc(_entry("opf", url="https://github.com/jposluns/opfiles.git"),
                  _entry("opfiles")), "two entries never take the same project's repository")
+    aiqt_on_guardrails, _, _ = check_marketplace(_raw(_doc(_entry(
+        "aiqt", url="https://github.com/jposluns/guardrails.git", path="plugin/aiqt"))))
+    aiqt_on_aiqt, _, _ = check_marketplace(_raw(_doc(_entry(
+        "aiqt", url="https://github.com/jposluns/aiqt.git", path="plugin/aiqt"))))
+    record("accepts the entry aiqt on the repository guardrails and refuses it on another",
+           not aiqt_on_guardrails
+           and any("jposluns/guardrails.git" in text for text in aiqt_on_aiqt),
+           repr((aiqt_on_guardrails, aiqt_on_aiqt)))
     # Rule 12.
     base = _doc(_entry("alpha"), _entry("beta"))
     clean("the same commits as the base", _doc(_entry("alpha"), _entry("beta")), base)

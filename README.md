@@ -79,10 +79,14 @@ The checker checks that:
   cannot point at the repository of another project. The project of an entry
   is its name, unless the checker's `ENTRY_PROJECTS` table gives it another
   one: the `opf` entry belongs to the `opfiles` project and takes the
-  repository `jposluns/opfiles`. An entry named after a project is refused
-  when the list also holds an entry that the table gives that project, so two
-  entries never take the same project's repository: an `opfiles` entry is
-  refused beside the `opf` entry, and passes in a list without it;
+  repository `jposluns/opfiles`, and the `aiqt` and `aiqt-hooks` entries
+  belong to the `guardrails` project and take the repository
+  `jposluns/guardrails`. An entry named after a project is refused when the
+  list also holds an entry that the table gives that project: an `opfiles`
+  entry is refused beside the `opf` entry, and passes in a list without it,
+  and a `guardrails` entry is refused beside the `aiqt` entry. The table
+  gives `aiqt` and `aiqt-hooks` the same project, so those two entries can
+  both take the repository `jposluns/guardrails`;
 - compared with the list on `main`, every entry is unchanged: no entry is
   added, removed or renamed, and each entry equals the entry of the same name
   on `main`, field for field (`description`, and `source` with its `url`,
@@ -190,10 +194,11 @@ and commit of each plugin, as they are at this commit.
 <!-- checksums:begin -->
 | Source | What it is | Pin |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `6867422aff6a0bfd2f4050544b36652d4d838b371687b29db783014e61db284d` |
+| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `4205a467f6f15844466b5388ebecf5bddf1e87bb7152e256ac244bd5f6f13b33` |
 | `jposluns/secureconfig`, folder `plugin` | the `secureconfig` plugin | commit `1dbaa49ecca11cf4103a564b11a7833b29912b3b` |
 | `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `bb50c084062e27c7050d69ea6e7f387d1a24a16d` |
 | `jposluns/cleanlanguage`, folder `cleanlanguage` | the `cleanlanguage` plugin | commit `82d4838b58b3e868aeb3ff303c2e8f91d1918500` |
+| `jposluns/guardrails`, folder `plugin/aiqt` | the `aiqt` plugin | commit `d05eff1538e2fb4035f4a6cf9e6ae58c5aa9c899` |
 <!-- checksums:end -->
 
 The table and `SHA256SUMS` are in this repository, beside the list. They show

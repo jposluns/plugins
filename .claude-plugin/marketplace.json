@@ -34,6 +34,16 @@
         "path": "cleanlanguage",
         "sha": "82d4838b58b3e868aeb3ff303c2e8f91d1918500"
       }
+    },
+    {
+      "name": "aiqt",
+      "description": "Holds your AI assistant to one standard: accuracy, integrity, quality and trust come before progress, speed and cost.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/jposluns/guardrails.git",
+        "path": "plugin/aiqt",
+        "sha": "d05eff1538e2fb4035f4a6cf9e6ae58c5aa9c899"
+      }
     }
   ]
 }

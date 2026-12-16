@@ -115,7 +115,9 @@ jobs:
       # each need the owner's review. The checker uses no network; the
       # folder-equals-zip release gate (tools/verify_plugin_folder.py) needs a
       # clone and the zip, so the release owner runs it before opening the
-      # pull request.
+      # pull request, from a clone of main, passing the pull request's
+      # .claude-plugin/marketplace.json with --marketplace, and never runs
+      # tools/ from the pull request's branch.
       - name: Check the pull request's marketplace.json, README.md and SHA256SUMS
         shell: bash
         run: |

@@ -32,12 +32,17 @@ commit (owner ruling, 2026-12-16). The owner's ruling is that each pinned
 commit is a release commit and that each release passes the folder-equals-zip
 gate, `tools/verify_plugin_folder.py`. That gate is the release owner's tool,
 run before the pull request that changes an entry's commit; it is not a check
-in this repository, and the checker uses no network and does not run it. What
-the repository enforces is the owner's review. The `marketplace-check` job
-fails closed: compared with the list on `main`, only an unchanged entry
-passes. A new entry, a removed or renamed entry, and any change to an entry
-(its `source`, `url`, `path`, `sha`, `ref` or `description`) fails the job as
-needing the owner's review, and the owner is the code owner of every file.
+in this repository, and the checker uses no network and does not run it. The
+owner runs the gate from a clone of `main`, passing the pull request's
+`.claude-plugin/marketplace.json` with `--marketplace`, and never runs
+`tools/` from the pull request's branch (see the pull request template). What
+the repository's check enforces is that every entry change fails the job as
+needing the owner's review; the review itself is required only with the
+branch-protection settings below. The `marketplace-check` job fails closed:
+compared with the list on `main`, only an unchanged entry passes. A new entry,
+a removed or renamed entry, and any change to an entry (its `source`, `url`,
+`path`, `sha`, `ref` or `description`) fails the job as needing the owner's
+review, and the owner is the code owner of every file.
 
 ## What is checked
 

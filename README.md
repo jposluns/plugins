@@ -156,9 +156,10 @@ changes has a code owner: the list, this README and `SHA256SUMS`, beside the
 files under `.github/` and `tools/`. So with the setting, no pull request that
 pins a commit is merged without the owner's approval; the `marketplace-check`
 job judges the form, and fails for every new or changed entry. Without the
-setting, `CODEOWNERS` only makes GitHub ask the owner for a review, and a pull request can be merged without that review. The
-setting has not been tested on this repository, and this repository does not
-record which settings `main` has.
+setting, `CODEOWNERS` only makes GitHub ask the owner for a review, and a
+pull request can be merged without that review. The setting has not been
+tested on this repository, and this repository does not record which settings
+`main` has.
 
 The workflow also runs when a pull request is edited, so that a pull request
 whose base branch is changed to `main` is checked again, by the check of
@@ -253,8 +254,8 @@ rules, each member's data area must be consumed exactly (a stored member's
 compressed size equals its size; a deflated member's stream ends at the last
 byte of its data area and inflates to exactly its size), the next member or
 the central directory follows directly, and each member's "version needed to
-extract" is 10 or 20 (20 for a deflated member). It compares the folder as a client with
-`core.autocrlf=false` checks it out: a client whose git sets
+extract" is 10 or 20 (20 for a deflated member). It compares the folder as a
+client with `core.autocrlf=false` checks it out: a client whose git sets
 `core.autocrlf=true` (the Git for Windows default) gets CRLF line endings in a
 text file that has no fixed `eol` (or `-text`) attribute in `.gitattributes`.
 

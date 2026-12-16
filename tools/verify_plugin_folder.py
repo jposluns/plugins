@@ -43,20 +43,24 @@ The gate then checks, in order:
      it), has a comment, a method other than stored or deflated, a flag
      other than the UTF-8 and deflate option bits, or an extra field other
      than the Info-ZIP timestamp (0x5455) and Unix UID/GID (0x7875) fields;
-     the Unicode Path field (0x7075) and every unknown id are refused. A name
-     that is not ASCII carries the UTF-8 flag. Every member, folder members
-     included: no absolute path, "\\", empty, "." or ".." part; not
-     repeated; a Unix mode. A folder member is an empty stored folder,
-     readable and searchable by its owner, with no setuid, setgid, sticky or
-     world-write bit, and an ancestor of a file (a commit holds no empty
-     folder). A file member is a regular file readable by its owner, with no
-     setuid, setgid, sticky or world-write bit. Names are portable: no
-     control character or < > : " | ? * \\, no part ending in a dot or a
-     space, no reserved Windows device name (CON, PRN, AUX, NUL, COM1-9,
-     LPT1-9, with or without an extension); no two names, ancestors
-     included, are equal after NFC normalization and case folding, and no
-     file is also a folder. Its layout is "top-folder" when every member is the
-     folder named like the last part of the entry's path (auditthis/ for
+     the Unicode Path field (0x7075) and every unknown id are refused. An
+     allowed field appears at most once, its payload has exactly the shape
+     its id defines, and a member's local and central extra blocks are
+     byte-identical. A name that is not ASCII carries the UTF-8 flag. Every
+     member, folder members included: no absolute path, "\\", empty, "." or
+     ".." part; not repeated; a Unix mode. A folder member is an empty stored
+     folder, readable and searchable by its owner, with no setuid, setgid,
+     sticky or world-write bit, and an ancestor of a file (a commit holds no
+     empty folder). A file member is a regular file readable by its owner,
+     with no setuid, setgid, sticky or world-write bit; a mode with no
+     file-type bits (such as 644) counts as a regular file, and every other
+     type (link, folder, device, FIFO, socket) is refused. Names are
+     portable: no control character or < > : " | ? * \\, no part ending in a
+     dot or a space, no reserved Windows device name (CON, PRN, AUX, NUL,
+     COM1-9, LPT1-9, with or without an extension); no two names, ancestors
+     included, are equal after NFC normalization, case folding and NFC
+     again, and no file is also a folder. Its layout is "top-folder" when
+     every member is the folder named like the last part of the entry's path (auditthis/ for
      plugin/auditthis) or under it, and "root" otherwise; --zip-layout sets
      it instead.
   4. The checkout is a git work tree whose HEAD is exactly the entry's sha,
@@ -193,7 +197,8 @@ def _check_names(files, where, folders=()):
     character or a character Windows refuses, end in a dot or a space, or be
     a reserved Windows device name. A file must not also be a folder, and no
     two paths (files, folder members and the ancestors of both) may be equal
-    after NFC normalization and case folding.
+    after NFC normalization, case folding and NFC normalization again (case
+    folding can undo NFC: "\\u0390" folds to a decomposed form).
     """
     files = list(files)
     dirs = set()
@@ -209,7 +214,7 @@ def _check_names(files, where, folders=()):
         raise GateError("{}: {!r} is both a file and a folder".format(where, clash[0]))
     keys = {}
     for name in sorted(set(files) | dirs):
-        key = unicodedata.normalize("NFC", name).casefold()
+        key = unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
         if key in keys:
             raise GateError("{}: {!r} and {!r} are the same name on a case-insensitive or "
                             "normalizing file system".format(where, keys[key], name))
@@ -379,22 +384,56 @@ CENTRAL_HEADER = struct.Struct("<4sHHHHHHIIIHHHHHII")
 END_RECORD = struct.Struct("<4sHHHHIIH")
 
 
-def _extra_ids(extra, where):
-    """Return the ids of an extra block, refusing a malformed one."""
-    ids, offset = [], 0
+def _extra_fields(extra, where):
+    """Return the (id, payload) pairs of an extra block, refusing a malformed one."""
+    fields, offset = [], 0
     while offset < len(extra):
         if offset + 4 > len(extra):
             raise GateError("{}: a malformed extra field".format(where))
         ident, size = struct.unpack("<HH", extra[offset:offset + 4])
+        payload = extra[offset + 4:offset + 4 + size]
         offset += 4 + size
         if offset > len(extra):
             raise GateError("{}: a malformed extra field".format(where))
-        ids.append(ident)
-    return ids
+        fields.append((ident, payload))
+    return fields
+
+
+def _check_timestamp(payload, where):
+    """An Info-ZIP extended timestamp (0x5455): one flags byte, then 4 bytes per flag set.
+
+    Only the modification, access and creation bits (0 to 2) may be set, and
+    the payload holds exactly the times its flags announce, nothing more.
+    """
+    if (not payload or payload[0] & ~0x07
+            or len(payload) != 1 + 4 * bin(payload[0]).count("1")):
+        raise GateError("{}: its extra field 0x5455 is not a plain timestamp (one flags byte "
+                        "with bits 0 to 2 only, then 4 bytes per bit set)".format(where))
+
+
+def _check_unix_ids(payload, where):
+    """An Info-ZIP Unix UID/GID field (0x7875): version 1, then a size byte and a value
+    of 1 to 8 bytes for the user and for the group, and nothing more."""
+    offset = 1
+    if payload[:1] == b"\x01":
+        for _ in range(2):
+            size = payload[offset] if offset < len(payload) else 0
+            if not 1 <= size <= 8:
+                break
+            offset += 1 + size
+        else:
+            if offset == len(payload):
+                return
+    raise GateError("{}: its extra field 0x7875 is not a plain Unix UID/GID field (version 1, "
+                    "then a size of 1 to 8 bytes and a value for the user and for the "
+                    "group)".format(where))
 
 
 def _check_extra(block, where, which):
-    for ident in _extra_ids(block, "{} ({} header)".format(where, which)):
+    """Refuse an extra field other than ALLOWED_EXTRA_IDS, a repeated one, or one
+    whose payload is not exactly the shape its id defines."""
+    seen = set()
+    for ident, payload in _extra_fields(block, "{} ({} header)".format(where, which)):
         if ident == 0x0001:
             raise GateError("{} uses zip64 (extra field 0x0001 in its {} header), which a zip "
                             "under {} bytes never needs".format(where, which, MAX_ZIP_BYTES))
@@ -402,6 +441,12 @@ def _check_extra(block, where, which):
             raise GateError("{} carries the extra field {:#06x} in its {} header; only {} are "
                             "accepted".format(where, ident, which, ", ".join(
                                 "{:#06x}".format(i) for i in sorted(ALLOWED_EXTRA_IDS))))
+        if ident in seen:
+            raise GateError("{} carries the extra field {:#06x} twice in its {} "
+                            "header".format(where, ident, which))
+        seen.add(ident)
+        checker = _check_timestamp if ident == 0x5455 else _check_unix_ids
+        checker(payload, "{} ({} header)".format(where, which))
 
 
 def _check_version(version, method, where):
@@ -551,6 +596,9 @@ def _check_zip_bytes(body, infos):
         local_extra = body[start + local_name_length:
                            start + local_name_length + local_extra_length]
         _check_extra(local_extra, where, "local")
+        if local_extra != central_extra:
+            raise GateError("{}: its local header's extra block is not byte-identical to its "
+                            "central record's".format(where))
         if 0xFFFFFFFF in local_fields[7:9]:
             raise GateError("{} uses zip64 in its local header, which a zip under {} bytes "
                             "never needs".format(where, MAX_ZIP_BYTES))
@@ -615,7 +663,13 @@ def zip_files(zip_path, expected_sha256, path, layout="auto", body=None):
                                 "sticky or world-write bit".format(name, mode))
             entries.append((name[:-1], info, None))
             continue
-        if not stat.S_ISREG(mode):
+        # A mode with no file-type bits (for example 644, as some zip writers
+        # store it) is a regular file to extractors; any type bits other than
+        # a regular file's (link, folder, device, FIFO, socket) are refused, as
+        # is a typeless member that carries the MS-DOS folder attribute (0x10).
+        file_type = stat.S_IFMT(mode)
+        if (file_type and not stat.S_ISREG(mode)) or (not file_type
+                                                      and info.external_attr & 0x10):
             raise GateError("zip member {!r} is not a regular file".format(name))
         if not mode & 0o400 or mode & 0o7002:
             raise GateError("zip member {!r} has the mode {:o}: a file must be readable by its "
@@ -1041,11 +1095,43 @@ def self_test():
             for number, (mode, fragment) in enumerate((
                     (0o100000, "readable by its owner"), (0o104755, "setuid"),
                     (0o100666, "world-write"), (0o100001, "mode 100001"),
-                    (0o100411, "not for its owner"),
-                    (0o644, "not a regular file"), (0o60644, "not a regular file"))):
+                    (0o100411, "not for its owner"), (0o60644, "not a regular file"),
+                    (0o20644, "not a regular file"), (0o10644, "not a regular file"),
+                    (0o140644, "not a regular file"), (0o120644, "not a regular file"),
+                    (0o40755, "not a regular file"), (0o4755, "setuid"),
+                    (0o666, "world-write"), (0o011, "readable by its owner"))):
                 path = scratch / "mode-{}.zip".format(number)
                 fails("a zip member with mode {:o}".format(mode), fragment, path,
                       _zip_with(path, [("plugin/extra.md", b"x", mode)], _CHECKED_OUT))
+            # A mode with no file-type bits is a regular file (the published
+            # AuditThis 2.25.0 zip stores 644 with create_system 3).
+            for number, (files, executable) in enumerate((
+                    (_CHECKED_OUT, _EXECUTABLE), (_CHECKED_OUT, ()))):
+                path = scratch / "typeless-{}.zip".format(number)
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as archive:
+                    for name, content in sorted(files.items()):
+                        info = zipfile.ZipInfo("plugin/" + name)
+                        info.create_system = 3
+                        info.external_attr = (0o755 if name in executable else 0o644) << 16
+                        archive.writestr(info, content)
+                digest = _digest_of(path, stream.getvalue())
+                got, text = run(path, digest)
+                if executable:
+                    record("a zip whose modes have no file-type bits passes (644, 755)",
+                           got == 0, text)
+                else:
+                    record("a typeless 644 member is compared by its executable bit",
+                           got == 1 and "executable" in text and "problem: zip" not in text,
+                           text)
+            path = scratch / "typeless-dos-folder.zip"
+            _zip_with(path, [("plugin/extra.md", b"x", 0o644)], _CHECKED_OUT)
+            fails("a typeless member with the MS-DOS folder attribute", "not a regular file",
+                  path, _digest_of(path, _patch(path.read_bytes(), "plugin/extra.md",
+                                                central=((38, b"\x10"),))))
+            path = scratch / "typeless-folder.zip"
+            fails("a folder member with a typeless mode", "not an empty folder", path,
+                  _zip_with(path, [("plugin/bin/", b"", 0o755)], _CHECKED_OUT))
             path = scratch / "encrypted.zip"
             _zip_with(path, [("plugin/extra.md", b"x", 0o100644)], _CHECKED_OUT)
             body = bytearray(path.read_bytes())
@@ -1231,6 +1317,62 @@ def self_test():
                 ("a stored member with the version needed 10 (Info-ZIP)", None,
                  version(plain_body, "plugin/extra/a.md", b"\x0a\x00")),
             ]
+
+            # Allowed extra fields: exact payload shapes, and the local and
+            # central blocks byte-identical (round-4 review A LOW-1).
+            def split_extra(local, central):
+                info = zipfile.ZipInfo("plugin/extra/a.md")
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                info.extra = local
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as archive:
+                    for name, content in sorted(_CHECKED_OUT.items()):
+                        member = zipfile.ZipInfo("plugin/" + name)
+                        member.create_system = 3
+                        member.external_attr = (0o100755 if name in _EXECUTABLE
+                                                else 0o100644) << 16
+                        archive.writestr(member, content)
+                    archive.writestr(info, b"x")
+                    info.extra = central  # the central record is written on close
+                return stream.getvalue()
+
+            def field(ident, payload):
+                return struct.pack("<HH", ident, len(payload)) + payload
+
+            def both(extra):
+                return split_extra(extra, extra)
+
+            stamp = field(0x5455, b"\x03" + b"\x00\x00\x00\x60" * 2)
+            owner = field(0x7875, b"\x01\x04\xe8\x03\x00\x00\x04\xe8\x03\x00\x00")
+            cases += [
+                ("timestamp and UID/GID fields, the same in both headers", None,
+                 both(stamp + owner)),
+                ("a timestamp field with arbitrary bytes after its times",
+                 "not a plain timestamp", both(field(0x5455, b"\x01" + b"\0" * 4
+                                                     + b"PK\x03\x04#!/bin/sh\n"))),
+                ("a timestamp field with an unknown flag bit", "not a plain timestamp",
+                 both(field(0x5455, b"\x09" + b"\0" * 8))),
+                ("an empty timestamp field", "not a plain timestamp", both(field(0x5455, b""))),
+                ("a UID/GID field of version 2", "not a plain Unix UID/GID",
+                 both(field(0x7875, b"\x02\x01\x00\x01\x00"))),
+                ("a UID/GID field with trailing bytes", "not a plain Unix UID/GID",
+                 both(field(0x7875, b"\x01\x01\x00\x01\x00junk"))),
+                ("a UID/GID field with a 9-byte user", "not a plain Unix UID/GID",
+                 both(field(0x7875, b"\x01\x09" + b"\0" * 9 + b"\x01\x00"))),
+                ("a UID/GID field cut short", "not a plain Unix UID/GID",
+                 both(field(0x7875, b"\x01\x04\x00\x00"))),
+                ("an empty UID/GID field", "not a plain Unix UID/GID", both(field(0x7875, b""))),
+                ("an extra field repeated in one header", "twice", both(stamp + stamp)),
+                ("an extra field in the local header only", "byte-identical",
+                 split_extra(stamp, b"")),
+                ("an extra field in the central record only", "byte-identical",
+                 split_extra(b"", stamp)),
+                ("timestamp fields that differ between the headers", "byte-identical",
+                 split_extra(stamp, field(0x5455, b"\x03" + b"\x00\x00\x00\x61" * 2))),
+                ("extra fields in another order in each header", "byte-identical",
+                 split_extra(stamp + owner, owner + stamp)),
+            ]
             for number, (name, fragment, body) in enumerate(cases):
                 path = scratch / "plain-{}.zip".format(number)
                 digest = _digest_of(path, body)
@@ -1241,6 +1383,14 @@ def self_test():
                            and "problem: zip" not in text, text)
                 else:
                     fails("a zip with " + name, fragment, path, digest)
+            # Case folding can undo NFC, so names are compared after NFC, case
+            # folding and NFC again (round-4 review B LOW).
+            label = "names equal only after NFC, case folding and NFC again collide"
+            try:
+                _check_names(["skills/ΐ.md", "skills/Ϊ́.md"], "test")
+                record(label, False, "accepted")
+            except GateError as error:
+                record(label, "same name" in str(error), str(error))
             # The digest is checked before anything else.
             got, text = run(top_zip, "0" * 64, repo=scratch / "absent", entry="none")
             record("the zip digest is checked first", got == 1 and "not the expected" in text

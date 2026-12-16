@@ -54,7 +54,10 @@ What it checks:
      refused. That the ref names the same commit as sha cannot
      be checked here: that needs the repository, and this checker uses no
      network. The folder gate (tools/verify_plugin_folder.py) is run by the
-     release owner on a checkout of sha, not of ref.
+     release owner on a checkout of sha, not of ref, from a clone of main of
+     jposluns/plugins with the pull request's marketplace.json passed by
+     --marketplace, never from the pull request's branch, because a pull
+     request can change the gate itself.
   8. The checksums. README.md holds one checksums block, from the line
      <!-- checksums:begin --> to the line <!-- checksums:end -->, equal to the
      block made from the file: the sha256 of the file itself, then the
@@ -91,7 +94,10 @@ that the commit exists, that it is in the public repository, that it is a
 release commit, that it is newer than the base branch's commit, that the
 folder holds a plugin, or that the folder equals the release zip. The last is
 the release gate of tools/verify_plugin_folder.py, which the release owner
-runs before opening the pull request. It does not run "claude plugin
+runs before opening the pull request, from a clone of main of
+jposluns/plugins, passing the pull request's .claude-plugin/marketplace.json
+with --marketplace; never from the pull request's branch, because a pull
+request can change the gate itself. It does not run "claude plugin
 validate". It compares fields as JSON values.
 
 Any failure to read a file counts as a problem.

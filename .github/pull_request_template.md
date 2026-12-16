@@ -46,9 +46,10 @@ in the README).
 - [ ] The folder at that commit equals the release zip. Run the gate from a
       clone of `main`, passing this pull request's
       `.claude-plugin/marketplace.json` with `--marketplace` (without it, the
-      gate reads the list of the clone it runs from, which on `main` still
-      holds the old `sha`). Never run `tools/` from the pull request's
-      branch: a pull request can change the gate itself. Paste the output of:
+      gate reads the list of the clone it runs from, which on `main` holds
+      no entry, or the old `sha`, for it). Never run `tools/` from the pull
+      request's branch: a pull request can change the gate itself. Paste the
+      output of:
 
       git clone --branch main https://github.com/jposluns/plugins.git plugins
       git clone https://github.com/jposluns/<project>.git checkout

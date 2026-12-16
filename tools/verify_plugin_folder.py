@@ -18,13 +18,19 @@ The caller makes the checkout the way a client gets it:
     git clone https://github.com/jposluns/<project>.git DIR
     git -C DIR checkout --detach <sha>
 
+Run this gate from a clone of main of jposluns/plugins, passing the pull
+request's .claude-plugin/marketplace.json with --marketplace. Never run
+tools/ from the pull request's branch: a pull request can change the gate
+itself.
+
 The gate then checks, in order:
 
   1. The SHA-256 of the zip file equals --zip-sha256, before anything else is
      read or run.
-  2. The marketplace list (--marketplace, default the repository's own
-     .claude-plugin/marketplace.json) passes every rule of
-     tools/check_marketplace.py, and holds exactly one entry --entry.
+  2. The marketplace list (--marketplace, default the
+     .claude-plugin/marketplace.json of the clone the gate runs from) passes
+     every rule of tools/check_marketplace.py, and holds exactly one entry
+     --entry.
   3. The zip is read, and only a plain, simple zip is accepted; anything
      else is refused with a named error. Every byte belongs to one member, in
      order from offset 0 with no gap or overlap, then the central directory
@@ -826,7 +832,11 @@ def verify(marketplace, name, checkout, zip_path, zip_sha256, layout="auto", out
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Prove that a marketplace entry's pinned folder equals its release zip.",
+        description="Prove that a marketplace entry's pinned folder equals its release zip. "
+                    "Run it from a clone of main of jposluns/plugins, passing the pull "
+                    "request's .claude-plugin/marketplace.json with --marketplace; never "
+                    "from the pull request's branch, because a pull request can change "
+                    "the gate itself.",
         allow_abbrev=False)
     parser.add_argument("--marketplace", metavar="FILE")
     parser.add_argument("--entry", metavar="NAME")

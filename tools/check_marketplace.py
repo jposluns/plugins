@@ -73,10 +73,15 @@ What it checks:
  11. An entry is tied to its project: the repository in "url" is the
      project's repository, https://github.com/jposluns/<project>.git. The
      project of an entry is its name, unless ENTRY_PROJECTS gives it another
-     one: the entry opf belongs to the project opfiles and takes the
-     repository jposluns/opfiles. An entry named after a project is refused
-     when another entry of the same list belongs to that project through
-     ENTRY_PROJECTS, so two entries never take the same project's repository.
+     one. ENTRY_PROJECTS holds exactly three mappings: the entry opf belongs
+     to the project opfiles and takes the repository jposluns/opfiles, and
+     the entries aiqt and aiqt-hooks both belong to the project guardrails
+     and take the repository jposluns/guardrails. An entry named after a
+     project is refused when another entry of the same list belongs to that
+     project through ENTRY_PROJECTS: an entry opfiles beside opf, and an
+     entry guardrails beside aiqt or aiqt-hooks. So two entries take the
+     same repository only when ENTRY_PROJECTS gives both the same project,
+     as it does for aiqt and aiqt-hooks; rule 13 keeps their folders apart.
  12. With --base FILE, the file is compared with the base branch's file.
      It fails closed: only an unchanged entry passes. Every entry of the
      file is in the base file and equal to the base entry as a JSON value,
@@ -88,6 +93,13 @@ What it checks:
      archive entries of before the owner ruling to git-subdir entries.
      Every top-level field other than plugins equals the base file's field,
      and so does every field of owner and of metadata.
+ 13. Two entries never take the same folder of one repository, and the
+     folder of one entry is never inside the folder of another entry of the
+     same repository. Repository names and path parts are compared part by
+     part without regard to letter case (plugin/aiqt and plugin/AIQT are the
+     same folder; plugin/aiqt and plugin/aiqt-hooks are two folders side by
+     side), because a client on a case-insensitive file system cannot tell
+     them apart. This applies with or without --base.
 
 What it does not check: it does not clone a repository, so it does not know
 that the commit exists, that it is in the public repository, that it is a
@@ -142,8 +154,15 @@ OWNER_FIELDS = frozenset({"name", "email", "url"})
 OWNER_FIELDS_PROBLEM = '"owner" holds only name, email and url'
 # Rule 11: the project of each entry whose name is not the project's name, by
 # entry name. The repository of an entry is jposluns/<project>. Being part of
-# this file, it changes only in a reviewed change to the checker.
+# this file, it changes only in a reviewed change to the checker. Rule 11 of
+# the docstring and README.md state these mappings one by one, and the
+# self-test fails when the table holds any other.
 ENTRY_PROJECTS = {"opf": "opfiles", "aiqt": "guardrails", "aiqt-hooks": "guardrails"}
+OWNERS_PROBLEM = ("{} of this list {} to the project {} (ENTRY_PROJECTS), so an entry named {} "
+                  "is not accepted beside {}")
+# Rule 13.
+FOLDER_PROBLEM = ("two entries never take the same folder of a repository, nor a folder "
+                  "inside another entry's folder of it")
 # Rule 12.
 BASE_PROBLEM = ("base: the base branch's marketplace file is not a list whose entries each "
                 "have a name of their own, so the file could not be compared with it")
@@ -280,6 +299,49 @@ def entry_project(name):
 def project_owners(name, names):
     """Return the other entry names of the list whose project is the entry name (rule 11)."""
     return sorted(key for key in names if key != name and ENTRY_PROJECTS.get(key) == name)
+
+
+def owners_problem(name, owners):
+    """Return the rule 11 problem text for an entry named after the project of owners."""
+    listed = " and ".join(owners)
+    if len(owners) == 1:
+        return OWNERS_PROBLEM.format("the entry " + listed, "belongs", name, name, "it")
+    return OWNERS_PROBLEM.format("the entries " + listed, "belong", name, name, "them")
+
+
+def folder_key(source):
+    """Return (repository, path parts), case-folded, of a git-subdir source, or None (rule 13).
+
+    None when the url or the path is not valid; rules 4 to 6 report a problem
+    for every such source.
+    """
+    if not isinstance(source, dict) or source.get("source") != PINNED_SOURCE:
+        return None
+    repo, path = repo_of_url(source.get("url")), source.get("path")
+    if repo is None or check_subdir_path(path):
+        return None
+    return repo.casefold(), tuple(part.casefold() for part in path.split("/"))
+
+
+def _folder_problems(folders):
+    """Return the rule 13 problems for a list of (label, folder_key, url, path)."""
+    problems = []
+    for later, (label, (repo, parts), url, path) in enumerate(folders):
+        for other, (other_repo, other_parts), other_url, other_path in folders[:later]:
+            if repo != other_repo:
+                continue
+            if parts == other_parts:
+                how = "is the same folder as"
+            elif parts[:len(other_parts)] == other_parts:
+                how = "lies inside"
+            elif other_parts[:len(parts)] == parts:
+                how = "holds"
+            else:
+                continue
+            problems.append('{}: the folder "{}" of {} {} the folder "{}" of {} taken by {}: '
+                            '{}'.format(label, path, url, how, other_path, other_url, other,
+                                        FOLDER_PROBLEM))
+    return problems
 
 
 def _check_source(source, label, problems, name=None, base=None):
@@ -442,7 +504,7 @@ def check_marketplace(raw, base_raw=None):
             problems.extend(BASE_FIELD_PROBLEM.format(name)
                             for name in _changed_fields(document, base_document))
 
-    seen = set()
+    seen, folders = set(), []
     names = {entry["name"] for entry in plugins
              if isinstance(entry, dict) and isinstance(entry.get("name"), str)}
     for index, entry in enumerate(plugins):
@@ -466,10 +528,7 @@ def check_marketplace(raw, base_raw=None):
             tied = name
             owners = project_owners(name, names)
             if owners:
-                problems.append("{}: the entry {} of this list belongs to the project {} "
-                                "(ENTRY_PROJECTS), so an entry named {} is not accepted "
-                                "beside it: two entries never take the same project's "
-                                "repository".format(label, ", ".join(owners), name, name))
+                problems.append("{}: {}".format(label, owners_problem(name, owners)))
         extra = sorted(str(key) for key in set(entry) - ENTRY_FIELDS)
         if extra:
             problems.append("{}: {}; field(s) not accepted: {}".format(
@@ -480,6 +539,9 @@ def check_marketplace(raw, base_raw=None):
             problems.append('{}: missing required field "source"'.format(label))
         else:
             _check_source(entry["source"], label, problems, tied)
+            key = folder_key(entry["source"])
+            if key is not None:
+                folders.append((label, key, entry["source"]["url"], entry["source"]["path"]))
         # Rule 12: fail closed. Only an entry equal to the base branch's entry
         # passes; a new entry or any change needs the owner's review.
         if base_raw is not None and not base_failed and tied is not None:
@@ -488,6 +550,8 @@ def check_marketplace(raw, base_raw=None):
             elif entry != base_entries[tied]:
                 problems.append("{}: {}".format(label, BASE_CHANGED_PROBLEM.format(
                     tied, ", ".join(_entry_changes(entry, base_entries[tied])))))
+    # Rule 13: with or without a base, no two entries share a folder.
+    problems.extend(_folder_problems(folders))
     problems.extend(BASE_REMOVED_PROBLEM.format(name) for name in base_entries
                     if name not in seen)
     return problems, notes, len(plugins)
@@ -852,15 +916,69 @@ def self_test():
             "jposluns/opfiles.git")
     refused("an entry opfiles beside the entry opf",
             _doc(_entry("opf", url="https://github.com/jposluns/opfiles.git"),
-                 _entry("opfiles")), "two entries never take the same project's repository")
-    aiqt_on_guardrails, _, _ = check_marketplace(_raw(_doc(_entry(
-        "aiqt", url="https://github.com/jposluns/guardrails.git", path="plugin/aiqt"))))
-    aiqt_on_aiqt, _, _ = check_marketplace(_raw(_doc(_entry(
-        "aiqt", url="https://github.com/jposluns/aiqt.git", path="plugin/aiqt"))))
-    record("accepts the entry aiqt on the repository guardrails and refuses it on another",
-           not aiqt_on_guardrails
-           and any("jposluns/guardrails.git" in text for text in aiqt_on_aiqt),
-           repr((aiqt_on_guardrails, aiqt_on_aiqt)))
+                 _entry("opfiles")),
+            "the entry opf of this list belongs to the project opfiles (ENTRY_PROJECTS), so "
+            "an entry named opfiles is not accepted beside it")
+    clean("an entry opfiles in a list without the entry opf", _doc(_entry("opfiles")))
+    record("ENTRY_PROJECTS holds exactly the mappings that rule 11 and README.md state",
+           ENTRY_PROJECTS == {"opf": "opfiles", "aiqt": "guardrails",
+                              "aiqt-hooks": "guardrails"}, repr(ENTRY_PROJECTS))
+    guardrails_url = "https://github.com/jposluns/guardrails.git"
+    aiqt = _entry("aiqt", url=guardrails_url, path="plugin/aiqt")
+    hooks = _entry("aiqt-hooks", url=guardrails_url, path="plugin/aiqt-hooks")
+    clean("the entry aiqt on the repository guardrails", _doc(aiqt))
+    clean("the entry aiqt-hooks on the repository guardrails", _doc(hooks))
+    clean("the entries aiqt and aiqt-hooks together on the repository guardrails",
+          _doc(aiqt, hooks))
+    clean("the entries aiqt-hooks and aiqt together, in the other order", _doc(hooks, aiqt))
+    refused("the entry aiqt on the repository aiqt",
+            _doc(_entry("aiqt", path="plugin/aiqt")), "jposluns/guardrails.git")
+    refused("the entry aiqt-hooks on the repository aiqt-hooks",
+            _doc(_entry("aiqt-hooks", path="plugin/aiqt-hooks")), "jposluns/guardrails.git")
+    refused("the entry aiqt-hooks on the repository aiqt",
+            _doc(_entry("aiqt-hooks", url="https://github.com/jposluns/aiqt.git",
+                        path="plugin/aiqt-hooks")), "jposluns/guardrails.git")
+    clean("an entry guardrails on the repository guardrails in a list without aiqt or "
+          "aiqt-hooks", _doc(_entry("guardrails", path="plugin/guardrails")))
+    refused("an entry guardrails on another repository",
+            _doc(_entry("guardrails", url="https://github.com/jposluns/aiqt.git")),
+            "the repository is the project of the entry (guardrails)")
+    would_be = _entry("guardrails", url=guardrails_url, path="plugin/guardrails")
+    refused("an entry guardrails beside the entry aiqt", _doc(aiqt, would_be),
+            "plugins[1] (guardrails): the entry aiqt of this list belongs to the project "
+            "guardrails (ENTRY_PROJECTS), so an entry named guardrails is not accepted "
+            "beside it")
+    refused("an entry guardrails beside the entry aiqt-hooks", _doc(would_be, hooks),
+            "plugins[0] (guardrails): the entry aiqt-hooks of this list belongs to the "
+            "project guardrails (ENTRY_PROJECTS)")
+    refused("an entry guardrails beside the entries aiqt and aiqt-hooks",
+            _doc(aiqt, would_be, hooks),
+            "plugins[1] (guardrails): the entries aiqt and aiqt-hooks of this list belong to "
+            "the project guardrails (ENTRY_PROJECTS), so an entry named guardrails is not "
+            "accepted beside them")
+    # Rule 13: no two entries share a folder, and no folder holds another's.
+    refused("two entries with the same url and path",
+            _doc(aiqt, _entry("aiqt-hooks", url=guardrails_url, path="plugin/aiqt")),
+            'plugins[1] (aiqt-hooks): the folder "plugin/aiqt" of '
+            'https://github.com/jposluns/guardrails.git is the same folder as the folder '
+            '"plugin/aiqt" of https://github.com/jposluns/guardrails.git taken by '
+            'plugins[0] (aiqt)')
+    refused("two entries with the same url and the path in another letter case",
+            _doc(aiqt, _entry("aiqt-hooks", url=guardrails_url, path="Plugin/AIQT")),
+            "is the same folder as")
+    refused("an entry whose folder lies inside another entry's folder",
+            _doc(_entry("aiqt", url=guardrails_url, path="plugin"), hooks),
+            '"plugin/aiqt-hooks" of https://github.com/jposluns/guardrails.git lies inside')
+    refused("an entry whose folder holds another entry's folder",
+            _doc(hooks, _entry("aiqt", url=guardrails_url, path="plugin")),
+            "plugins[1] (aiqt): the folder \"plugin\" of "
+            "https://github.com/jposluns/guardrails.git holds")
+    refused("two entries with the same url and path, without a base and with one",
+            _doc(aiqt, dict(hooks, source=dict(hooks["source"], path="plugin/aiqt"))),
+            FOLDER_PROBLEM, _doc(aiqt, dict(hooks, source=dict(hooks["source"],
+                                                                 path="plugin/aiqt"))))
+    clean("two entries on the same path of two repositories",
+          _doc(_entry("alpha"), _entry("beta")))
     # Rule 12.
     base = _doc(_entry("alpha"), _entry("beta"))
     clean("the same commits as the base", _doc(_entry("alpha"), _entry("beta")), base)

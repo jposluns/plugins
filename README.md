@@ -13,7 +13,7 @@ In Claude Code, add the marketplace once:
 
 Then install a plugin by name:
 
-    /plugin install <project>@jposluns
+    /plugin install <name>@jposluns
 
 In ChatGPT or Codex, a workspace adds the marketplace by importing the GitHub
 repository `jposluns/plugins`. OpenAI's workspace import reads
@@ -24,11 +24,16 @@ repository `jposluns/plugins`. OpenAI's workspace import reads
 The checksums table under "Checksums" below names every plugin in the list.
 The `marketplace-check` job keeps that table equal to the list, so this README
 holds no other table of plugins. The name of a plugin in that table is the
-`<project>` of the install line above.
+`<name>` of the install line above.
 
 Every entry is a `git-subdir` source: a folder of
 `https://github.com/jposluns/<project>.git` pinned to a full 40-character
-commit (owner ruling, 2026-12-16). The owner's ruling is that each pinned
+commit (owner ruling, 2026-12-16). The `<project>` of an entry is its name,
+unless the checker's `ENTRY_PROJECTS` table gives it another project (see
+"What is checked"): for example, the `aiqt` plugin is installed as
+`aiqt@jposluns`, and its folder is in
+`https://github.com/jposluns/guardrails.git`.
+The owner's ruling is that each pinned
 commit is a release commit and that each release passes the folder-equals-zip
 gate, `tools/verify_plugin_folder.py`. That gate is the release owner's tool,
 run before the pull request that changes an entry's commit; it is not a check
@@ -78,15 +83,22 @@ The checker checks that:
   `sha`. The repository ties an entry to its project: the `auditthis` entry
   cannot point at the repository of another project. The project of an entry
   is its name, unless the checker's `ENTRY_PROJECTS` table gives it another
-  one: the `opf` entry belongs to the `opfiles` project and takes the
-  repository `jposluns/opfiles`, and the `aiqt` and `aiqt-hooks` entries
-  belong to the `guardrails` project and take the repository
-  `jposluns/guardrails`. An entry named after a project is refused when the
-  list also holds an entry that the table gives that project: an `opfiles`
-  entry is refused beside the `opf` entry, and passes in a list without it,
-  and a `guardrails` entry is refused beside the `aiqt` entry. The table
-  gives `aiqt` and `aiqt-hooks` the same project, so those two entries can
-  both take the repository `jposluns/guardrails`;
+  one. The table holds exactly three mappings: the `opf` entry belongs to the
+  `opfiles` project and takes the repository `jposluns/opfiles`, and the
+  `aiqt` and `aiqt-hooks` entries both belong to the `guardrails` project and
+  take the repository `jposluns/guardrails`. An entry named after a project
+  is refused when the list also holds an entry that the table gives that
+  project: an `opfiles` entry is refused beside the `opf` entry, and a
+  `guardrails` entry is refused beside the `aiqt` entry or the `aiqt-hooks`
+  entry; each passes in a list without those entries. So two entries take the same
+  repository only when the table gives both the same project, as it does for
+  `aiqt` and `aiqt-hooks`;
+- no two entries take the same folder of one repository, and no entry's
+  folder lies inside another entry's folder of the same repository (for
+  example, `aiqt` in `plugin/aiqt` and `aiqt-hooks` in `plugin/aiqt-hooks`
+  pass together, but not both in `plugin/aiqt`, and not one in `plugin` and
+  the other in `plugin/aiqt-hooks`). Repository names and folders are
+  compared without regard to letter case;
 - compared with the list on `main`, every entry is unchanged: no entry is
   added, removed or renamed, and each entry equals the entry of the same name
   on `main`, field for field (`description`, and `source` with its `url`,
@@ -241,9 +253,10 @@ both, and the `marketplace-check` job fails when either does not match the list.
 Each project also publishes its plugin as a release zip, outside this list.
 This repository does not check where each project publishes the zip of the
 release pinned above. Before the move to
-pinned folders, this list named these zips, which show where each project
-published its zips then (two of them are of a release older than the one now
-pinned):
+pinned folders, this list named these zips, which show where the three
+projects then in the list published their zips at that time (two of them are
+of a release older than the one now pinned). The list then held no entry of
+the `guardrails` project, so no zip of it is named here:
 
 - SecureConfig 1.1.2: https://secureconfig.ai/downloads/secureconfig-plugin-1.1.2.zip
 - AuditThis 2.25.0: https://auditthis.ai/downloads/auditthis-plugin-2.25.0.zip

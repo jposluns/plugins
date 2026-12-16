@@ -31,7 +31,14 @@ The gate then checks, in order:
      in the same order, then an end record with no comment (no data before
      the first member, between members or after the end record). Each
      member's local header equals its central record: version, flags,
-     method, time, sizes, CRC and name bytes. No member is encrypted, has a
+     method, time, sizes, CRC and name bytes. Its "version needed to extract"
+     is one a plain member carries (10 or 20 for stored, 20 for deflated; the
+     upper byte zero). Its data area is consumed exactly: a stored member's
+     compressed size equals its size; a deflated member's data area is one
+     raw deflate stream that ends at its last byte, with no unused or
+     trailing byte, and inflates to exactly its size; the bytes match the
+     CRC; the next local header or the central directory follows directly.
+     The members' sizes add up to at most 512 MiB. No member is encrypted, has a
      data descriptor, uses zip64 (a zip under the size limit never needs
      it), has a comment, a method other than stored or deflated, a flag
      other than the UTF-8 and deflate option bits, or an extra field other
@@ -55,7 +62,8 @@ The gate then checks, in order:
   4. The checkout is a git work tree whose HEAD is exactly the entry's sha,
      and it is clean: no change, no untracked and no ignored file (git
      status --ignored). The commit's folder holds no submodule, no symbolic
-     link and no names that are not portable or collide as in step 3.
+     link and no names that are not portable or collide as in step 3. Each
+     part of the entry's source.path follows the same portable-name rules.
   5. A client's checkout is made here from the caller's checkout: a fresh
      clone at the sha, with no system or global git config, no caller GIT_*
      variable, and core.autocrlf=false, core.eol=lf, core.fileMode=true. Its
@@ -98,6 +106,7 @@ import sys
 import tempfile
 import unicodedata
 import zipfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -232,6 +241,8 @@ def load_entry(marketplace, name):
 def _tree(checkout, sha, path):
     """Return {relative path: executable} from the commit's tree for the folder."""
     tree = {}
+    for part in path.split("/"):
+        _check_part(part, path, "the entry's source.path")
     listing = _git(checkout, "ls-tree", "-r", "-z", "--full-tree", sha, "--", path + "/")
     for item in listing.split(b"\0"):
         if not item:
@@ -357,6 +368,12 @@ ALLOWED_EXTRA_IDS = frozenset({0x5455, 0x7875})
 # the UTF-8 name bit (11). Encryption (0), a data descriptor (3), patched data
 # (5), strong encryption (6) and every reserved bit are refused.
 ALLOWED_FLAGS = 0x0002 | 0x0004 | 0x0800
+# "Version needed to extract" of a plain member, by method: zipfile writes 20
+# (zipfile.DEFAULT_VERSION) for all; Info-ZIP zip writes 10 for stored members.
+PLAIN_VERSIONS = {zipfile.ZIP_STORED: (10, zipfile.DEFAULT_VERSION),
+                  zipfile.ZIP_DEFLATED: (zipfile.DEFAULT_VERSION,)}
+# The sizes of all members together, inflated; a plugin is far smaller.
+MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 LOCAL_HEADER = struct.Struct("<4sHHHHHIIIHH")
 CENTRAL_HEADER = struct.Struct("<4sHHHHHHIIIHHHHHII")
 END_RECORD = struct.Struct("<4sHHHHIIH")
@@ -387,6 +404,59 @@ def _check_extra(block, where, which):
                                 "{:#06x}".format(i) for i in sorted(ALLOWED_EXTRA_IDS))))
 
 
+def _check_version(version, method, where):
+    """Refuse a "version needed to extract" that a plain member never carries.
+
+    Python's zipfile writes 20 (2.0) for every plain member; Info-ZIP zip writes
+    10 (1.0) for a stored member and 20 for a deflated one. The upper byte must
+    be zero. Anything else (for example 45 for zip64 or 63 for LZMA) is refused:
+    some extractors skip such a member.
+    """
+    allowed = PLAIN_VERSIONS.get(method, ())
+    if version >> 8 or version not in allowed:
+        raise GateError("{} needs the zip version {:#06x} to extract; a plain {} member "
+                        "needs {}".format(where, version, "deflated" if method else "stored",
+                                          " or ".join(str(value) for value in allowed)))
+
+
+def _check_data(data, method, crc, file_size, where):
+    """Require that the member's data area is consumed exactly, with nothing hidden in it.
+
+    A stored member's compressed size equals its size. A deflated member's
+    data area is one raw deflate stream that ends exactly at the last byte of
+    the area, with no unused or trailing byte, and inflates to exactly its
+    size. Either way the bytes match the CRC.
+    """
+    if method == zipfile.ZIP_STORED:
+        if len(data) != file_size:
+            raise GateError("{} is stored, but its compressed size {} is not its size {} "
+                            "(bytes hidden in its data area)".format(where, len(data),
+                                                                    file_size))
+        out = data
+    else:
+        inflater = zlib.decompressobj(-15)
+        try:
+            out = inflater.decompress(data, file_size + 1)
+        except zlib.error as error:
+            raise GateError("{}: its deflate stream is not valid: {}".format(
+                where, error)) from None
+        if len(out) > file_size:
+            raise GateError("{}: its deflate stream inflates to more than its size {} "
+                            "(bytes hidden past its size)".format(where, file_size))
+        if not inflater.eof:
+            raise GateError("{}: its deflate stream does not reach its end within its "
+                            "compressed size {}".format(where, len(data)))
+        if inflater.unused_data or inflater.unconsumed_tail:
+            raise GateError("{}: its data area holds {} trailing bytes after the end of its "
+                            "deflate stream".format(where, len(inflater.unused_data)
+                                                    + len(inflater.unconsumed_tail)))
+        if len(out) != file_size:
+            raise GateError("{}: its deflate stream inflates to {} bytes, not its size "
+                            "{}".format(where, len(out), file_size))
+    if zlib.crc32(out) & 0xFFFFFFFF != crc:
+        raise GateError("{}: its bytes do not match its CRC".format(where))
+
+
 def _check_zip_bytes(body, infos):
     """Accept only a plain, simple zip; refuse everything else with a named error.
 
@@ -396,7 +466,10 @@ def _check_zip_bytes(body, infos):
     concatenated or trailing data. Each member's local header equals its
     central record (version, flags, method, time, sizes, CRC and name bytes),
     so a streaming extractor sees the same members as the central directory
-    lists. No member is encrypted, has a data descriptor, uses zip64, has a
+    lists, and each member's data area is consumed exactly (_check_data), so
+    no extractor can find bytes in it that zipfile does not read. Each
+    member's version needed to extract is a plain one (_check_version). No
+    member is encrypted, has a data descriptor, uses zip64, has a
     comment, a method other than stored or deflated, or an extra field other
     than ALLOWED_EXTRA_IDS. A name that is not ASCII carries the UTF-8 flag.
     """
@@ -434,7 +507,7 @@ def _check_zip_bytes(body, infos):
         offset = start + name_length + extra_length
     if offset != cd_offset + cd_size:
         raise GateError("the zip's central directory holds data that belongs to no member")
-    expected = 0
+    expected, unpacked = 0, 0
     # zipfile lists the members in central directory order.
     for (fields, raw_name, central_extra), info in zip(centrals, infos):
         (_, _, version, flags, method, mtime, mdate, crc, compress_size, file_size,
@@ -485,9 +558,19 @@ def _check_zip_bytes(body, infos):
                                   file_size) or local_name != raw_name):
             raise GateError("{}: the local header (name, flags, method, time, sizes or CRC) "
                             "is not the central directory's record".format(where))
-        expected = start + local_name_length + local_extra_length + compress_size
+        _check_version(version, method, where)
+        data_start = start + local_name_length + local_extra_length
+        expected = data_start + compress_size
         if expected > cd_offset:
             raise GateError("{}: its data overlaps the central directory".format(where))
+        unpacked += file_size
+        if unpacked > MAX_UNPACKED_BYTES:
+            raise GateError("the zip's members hold more than {} bytes in all".format(
+                MAX_UNPACKED_BYTES))
+        _check_data(body[data_start:expected], method, crc, file_size, where)
+        if expected != cd_offset and body[expected:expected + 4] != b"PK\x03\x04":
+            raise GateError("{}: its data is not followed directly by the next local header "
+                            "or the central directory".format(where))
     if expected != cd_offset:
         raise GateError("the zip holds data between its last member and its central "
                         "directory")
@@ -1057,13 +1140,97 @@ def self_test():
                     central=((9, b"\x00"),))),
                 ("a member comment", "has a comment", zip_of(commented)),
                 ("zip64", "zip64", zip_of(plain64, zip64=True)),
-                ("a gap between members", "before, between or overlapping",
+                ("a gap between members", "not followed directly by the next local header",
                  _insert(plain_body, second, b"\0" * 8)),
                 ("overlapping members", "before, between or overlapping", _patch(
                     plain_body, "plugin/extra/", central=((42, b"\0\0\0\0"),))),
             ]
             cases.append(("a method other than stored or deflated", "compression method",
                           zip_of(bzipped)))
+
+            # The data area of each member is consumed exactly (round-3 reviews).
+            def data_area(body, name):
+                local = [r for r in _records(body) if r[2] == name.encode("utf-8")][0][0]
+                name_length, extra_length = struct.unpack("<HH", body[local + 26:local + 30])
+                size = struct.unpack("<I", body[local + 18:local + 22])[0]
+                return local + 30 + name_length + extra_length, size
+
+            def resized(body, name, size):
+                new = struct.pack("<I", size)
+                return _patch(body, name, local=((18, new),), central=((20, new),))
+
+            def stuffed(body, name, junk):
+                """Put JUNK at the end of NAME's data area and count it in its compressed size."""
+                start, size = data_area(body, name)
+                return resized(_insert(body, start + size, junk), name, size + len(junk))
+
+            def declared(body, name, data):
+                """Declare the size and CRC of DATA for NAME, whatever its data area holds."""
+                crc = struct.pack("<I", zlib.crc32(data) & 0xFFFFFFFF)
+                size = struct.pack("<I", len(data))
+                return _patch(body, name, local=((14, crc), (22, size)),
+                              central=((16, crc), (24, size)))
+
+            def version(body, name, value):
+                return _patch(body, name, local=((4, value),), central=((6, value),))
+
+            deflated = zipfile.ZipInfo("plugin/extra.md")
+            deflated.create_system = 3
+            deflated.external_attr = 0o100644 << 16
+            hello = zip_of(deflated, b"hello\n", compress_type=zipfile.ZIP_DEFLATED)
+            longer = zip_of(deflated, b"hello\nEXTRA-BYTES-PAST-FILE-SIZE\n",
+                            compress_type=zipfile.ZIP_DEFLATED)
+            hello_start, hello_size = data_area(hello, "plugin/extra.md")
+            smuggled = (b"PK\x03\x04" + struct.pack("<HHHHHIIIHH", 20, 0, 0, 0, 0,
+                                                    zlib.crc32(b"echo\n"), 5, 5, 13, 0)
+                        + b"plugin/pwn.sh" + b"echo\n")
+            cases += [
+                ("a stored member with bytes past its size (compress_size > file_size)",
+                 "is stored, but its compressed size",
+                 stuffed(plain_body, "plugin/extra/a.md", b"SMUGGLED-TAIL")),
+                ("a stored member with a local record hidden past its size",
+                 "is stored, but its compressed size",
+                 stuffed(plain_body, "plugin/extra/a.md", smuggled)),
+                ("a stored member whose compressed size is below its size",
+                 "is stored, but its compressed size",
+                 resized(plain_body, "plugin/extra/a.md", 0)),
+                ("a stored member whose bytes do not match its CRC", "do not match its CRC",
+                 _patch(plain_body, "plugin/extra/a.md", local=((14, b"\0\0\0\0"),),
+                        central=((16, b"\0\0\0\0"),))),
+                ("a deflate stream that inflates past its size", "inflates to more than",
+                 declared(longer, "plugin/extra.md", b"hello\n")),
+                ("bytes after the end of a deflate stream", "trailing bytes",
+                 stuffed(hello, "plugin/extra.md", b"JUNK")),
+                ("a local record hidden after a deflate stream", "trailing bytes",
+                 stuffed(hello, "plugin/extra.md", smuggled)),
+                ("a deflate stream that does not end within its compressed size",
+                 "does not reach its end", resized(hello, "plugin/extra.md", hello_size - 2)),
+                ("a deflate stream shorter than its size", "inflates to 6 bytes, not its size",
+                 declared(hello, "plugin/extra.md", b"hello\n!")),
+                ("a deflated member whose bytes do not match its CRC", "do not match its CRC",
+                 _patch(hello, "plugin/extra.md", local=((14, b"\0\0\0\0"),),
+                        central=((16, b"\0\0\0\0"),))),
+                ("a data area that is not a deflate stream", "not valid",
+                 _patch(hello, "plugin/extra.md",
+                        local=((hello_start - _records(hello)[-1][0], b"\xff\xff"),))),
+                ("data between a member and the next local header", "not followed directly",
+                 _insert(plain_body, second, b"JUNK")),
+                ("data between the last member and the central directory",
+                 "not followed directly", _insert(plain_body, _records(plain_body)[0][1],
+                                                  b"JUNK")),
+                ("a version needed to extract of 63 (LZMA)", "zip version",
+                 version(plain_body, "plugin/extra/a.md", b"\x3f\x00")),
+                ("a version needed to extract of 51", "zip version",
+                 version(plain_body, "plugin/extra/a.md", b"\x33\x00")),
+                ("a version needed to extract of 45 (zip64)", "zip version",
+                 version(plain_body, "plugin/extra/a.md", b"\x2d\x00")),
+                ("a version needed to extract with an upper byte", "zip version",
+                 version(plain_body, "plugin/extra/a.md", b"\x14\x01")),
+                ("a deflated member with the version needed 10", "zip version",
+                 version(hello, "plugin/extra.md", b"\x0a\x00")),
+                ("a stored member with the version needed 10 (Info-ZIP)", None,
+                 version(plain_body, "plugin/extra/a.md", b"\x0a\x00")),
+            ]
             for number, (name, fragment, body) in enumerate(cases):
                 path = scratch / "plain-{}.zip".format(number)
                 digest = _digest_of(path, body)
@@ -1085,6 +1252,19 @@ def self_test():
             market.write_text(json.dumps(document), encoding="utf-8")
             fails("an entry with fields of its own", "does not pass the marketplace rules",
                   top_zip, top_sha)
+            market.write_text(good, encoding="utf-8")
+            # source.path follows the portable-name rules of zip members (round-3 review).
+            for bad_path, fragment in (("con", "reserved Windows device name"),
+                                       ("plugin.", "ends in a dot")):
+                write_market(path=bad_path)
+                fails("the source.path {!r}".format(bad_path), fragment, top_zip, top_sha)
+                try:
+                    _tree(checkout, sha, bad_path)
+                    record("the folder step refuses the source.path {!r}".format(bad_path),
+                           False, "accepted")
+                except GateError as error:
+                    record("the folder step refuses the source.path {!r}".format(bad_path),
+                           "source.path" in str(error) and fragment in str(error), str(error))
             market.write_text(good, encoding="utf-8")
 
             # A clean client checkout, whatever the caller's git settings are.

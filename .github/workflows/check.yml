@@ -15,6 +15,9 @@ name: Marketplace check
 # started. Nothing in this file starts a new run when the base branch moves.
 # The branch protection of main must therefore require this check together
 # with "Require branches to be up to date before merging" (see the README).
+# A pin change always fails this check and is merged by an administrator
+# bypass, which also skips that setting; the owner then checks by hand that
+# the branch holds the last commit of main (see the README).
 #
 # The "edited" type is in the list for a pull request whose base branch is
 # changed: the run then starts again, with the workflow and the checker of the
@@ -120,10 +123,12 @@ jobs:
             --readme "${RUNNER_TEMP}/pr-file-2" --readme-base README.md \
             --sums-file "${RUNNER_TEMP}/pr-file-3"
 
-      # Only an entry-only pull request can pass. It changes marketplace.json,
-      # and with it the checksums table in README.md and the line of SHA256SUMS,
-      # which the step above has compared with the list. A change to any other
-      # file needs the owner's review (see .github/CODEOWNERS and the README).
+      # Only these three files may change; any change to an entry fails the
+      # step above, so the job passes only for a pull request that leaves every
+      # entry as on main (for example one that only reorders the entries or
+      # reformats the file, with the matching checksums table and SHA256SUMS).
+      # A change to any other file fails this step and needs the owner's review
+      # (see .github/CODEOWNERS and the README).
       # It runs even when the step above fails (a pin change always fails it),
       # so that the owner sees which files the pull request changes.
       - name: Entry-only check

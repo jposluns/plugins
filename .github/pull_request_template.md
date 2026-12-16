@@ -40,11 +40,19 @@ in the README).
       `/`.
 - [ ] `sha` is the full 40-character lowercase commit id of a release of the
       public repository, never a branch, a tag or a short id.
-- [ ] The folder at that commit equals the release zip. Paste the output of:
+- [ ] `path` has no part that ends in a dot or a space and no reserved
+      Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
+      `LPT1`-`LPT9`, with or without an extension).
+- [ ] The folder at that commit equals the release zip. Run the gate from a
+      clone of this pull request's branch, or pass this pull request's list
+      with `--marketplace` (without it, the gate reads the list of the clone
+      it runs from, which on `main` still holds the old `sha`). Paste the
+      output of:
 
       git clone https://github.com/jposluns/<project>.git checkout
       git -C checkout checkout --detach <sha>
       python3 -I -B tools/verify_plugin_folder.py --entry <name> \
+          --marketplace <this pull request's .claude-plugin/marketplace.json> \
           --checkout checkout --zip <project>-plugin-<version>.zip \
           --zip-sha256 <published sha256>
 

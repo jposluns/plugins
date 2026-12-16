@@ -61,8 +61,10 @@ The checker checks that:
   import fail;
 - the `url` is exactly `https://github.com/jposluns/<project>.git`; the `path`
   is a relative folder with forward slashes, with no leading `/`, no empty
-  part, no part made only of dots, no `.git` part in any letter case, and only
-  letters, digits, `.`, `_` and `-` in each part; and `sha` is a full
+  part, no part made only of dots, no `.git` part in any letter case, only
+  letters, digits, `.`, `_` and `-` in each part, no part that ends in a dot,
+  and no reserved Windows device name (`CON`, `PRN`, `AUX`, `NUL`,
+  `COM1`-`COM9`, `LPT1`-`LPT9`, with or without an extension); and `sha` is a full
   40-character lowercase commit id other than the all-zero id. The list holds
   no `ref`; a `ref`, if present, must have the form of a release tag name (an
   optional `v` and at least two numbers with `.` between them, so not a
@@ -109,22 +111,31 @@ required `marketplace-check` job by design, and no approval turns it green.
 The owner reviews such a pull request and merges it past the failed check
 (an administrator bypass of the branch protection of `main`). That bypass
 also skips the checks the job makes for the same merge (the form of the list,
-the checksums table, `SHA256SUMS` and the README outside the table), so the
-owner reads the job's output first: apart from the "needs the owner's review"
+the checksums table, `SHA256SUMS` and the README outside the table) and the
+"Require branches to be up to date before merging" setting, so the owner
+reads the job's output first: apart from the "needs the owner's review"
 lines for the entries the pull request changes, it must show no problem. The
 entry-only step runs even when the checker fails, so the output also shows
 whether the pull request changes any other file. The `main-check` job runs the
 checker again on `main` after the merge.
 
 The job judges a pull request against `main` as it was when the job started,
-and nothing starts it again when `main` changes. So a pull request is merged
-only when its branch holds the last commit of `main` and the job is green for
-the last commit of that branch. Updating the branch starts a new run. Branch
-protection enforces this when `main` requires the `marketplace-check` job
-together with "Require branches to be up to date before merging"; without that
-setting it is a step for whoever merges. The `main-check` job runs the same
-checker on `main` after each push to it, and fails when `main` holds a list,
-a checksums table or a `SHA256SUMS` that the checker refuses.
+and nothing starts it again when `main` changes. Updating the branch starts a
+new run. Before a bypass merge, the owner checks that the pull request's
+branch holds the last commit of `main` and that the output read is from the
+run for the last commit of that branch; the bypass does not check this. The
+job is green only for a pull request that leaves every entry and every field
+outside `plugins` as on `main`: for example one that only reorders the entries
+or reformats the list, with the checksums table and `SHA256SUMS` that match
+it. The checker does not compare the order of the entries or the formatting
+of the file, so such a pull request changes the digest of the list with a
+green job; only the owner's review ("Require review from Code Owners", below)
+stops its merge. For a green pull request, branch protection enforces that
+its branch is up to date when `main` requires the `marketplace-check` job
+together with "Require branches to be up to date before merging". The
+`main-check` job runs the same checker on `main` after each push to it, and
+fails when `main` holds a list, a checksums table or a `SHA256SUMS` that the
+checker refuses.
 
 The job takes its workflow and checker from the base branch of the pull
 request. A branch other than `main` can hold an older check, so a pull request
@@ -144,8 +155,8 @@ owner of that file has approved it. Here every file an entry-only pull request
 changes has a code owner: the list, this README and `SHA256SUMS`, beside the
 files under `.github/` and `tools/`. So with the setting, no pull request that
 pins a commit is merged without the owner's approval; the `marketplace-check`
-job judges the form, and fails for every new or changed entry. Without the setting, `CODEOWNERS` only makes GitHub ask the owner
-for a review, and a pull request can be merged without that review. The
+job judges the form, and fails for every new or changed entry. Without the
+setting, `CODEOWNERS` only makes GitHub ask the owner for a review, and a pull request can be merged without that review. The
 setting has not been tested on this repository, and this repository does not
 record which settings `main` has.
 
@@ -217,7 +228,7 @@ both, and the `marketplace-check` job fails when either does not match the list.
 
 Each project also publishes its plugin as a release zip, outside this list.
 This repository does not check where each project publishes the zip of the
-release pinned above; the project's install page says. Before the move to
+release pinned above. Before the move to
 pinned folders, this list named these zips, which show where each project
 published its zips then (two of them are of a release older than the one now
 pinned):
@@ -231,14 +242,18 @@ show that a row exists for each release (see "Checksums"). What a digest covers
 depends on the project. For some projects it is the SHA-256 of the release zip.
 For some it is the SHA-256 of the release's `SHA256SUMS` file, which lists the
 hash of every release file. The head of the list says what each project's
-digest covers. To check a download yourself, compare as the project's install
-page says.
+digest covers.
 
 The projects reported that the folder at each pinned commit equals that
 release's zip. `tools/verify_plugin_folder.py` makes that comparison (file
 list, executable bits and bytes); this repository holds no record of a run of
-it on these releases. The gate accepts only a plain, simple zip and refuses
-anything unusual in it by name. It compares the folder as a client with
+it on these releases. The gate accepts only a zip of the plain form its
+docstring lists, and refuses anything else with a named error: among other
+rules, each member's data area must be consumed exactly (a stored member's
+compressed size equals its size; a deflated member's stream ends at the last
+byte of its data area and inflates to exactly its size), the next member or
+the central directory follows directly, and each member's "version needed to
+extract" is 10 or 20 (20 for a deflated member). It compares the folder as a client with
 `core.autocrlf=false` checks it out: a client whose git sets
 `core.autocrlf=true` (the Git for Windows default) gets CRLF line endings in a
 text file that has no fixed `eol` (or `-text`) attribute in `.gitattributes`.

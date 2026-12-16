@@ -39,7 +39,10 @@ What it checks:
      spelling (no "jposluns/<repository>" shorthand, no URL without ".git").
   6. "path" is a relative path with forward slashes: no leading "/", no "\\",
      no empty part, no part made only of dots, and no ".git" part in any
-     letter case. Each part holds letters, digits, ".", "_" and "-" only.
+     letter case. Each part holds letters, digits, ".", "_" and "-" only,
+     does not end in a dot or a space, and is not a reserved Windows device
+     name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension),
+     the same portable-name rules tools/verify_plugin_folder.py applies.
   7. "sha" is required and is exactly 40 lowercase hex characters: a full
      commit id, not the all-zero id. A branch name, a tag name or a short id
      is refused.
@@ -157,6 +160,12 @@ COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 REPO_URL_RE = re.compile(r"https://github\.com/jposluns/([A-Za-z0-9_-][A-Za-z0-9._-]*)\.git")
 PATH_PART_RE = re.compile(r"[A-Za-z0-9._-]+")
 RELEASE_TAG_RE = re.compile(r"v?[0-9]+(?:\.[0-9]+)+")
+# Windows device names, refused as a path part with or without an extension;
+# tools/verify_plugin_folder.py applies the same list.
+WINDOWS_RESERVED = frozenset(
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    + ["{}{}".format(device, digit) for device in ("COM", "LPT")
+       for digit in "123456789¹²³"])
 
 
 # --------------------------------------------------------------------------
@@ -237,6 +246,11 @@ def check_subdir_path(value):
         return '"path" must not hold empty parts or parts made only of dots'
     if any(part.casefold() == ".git" for part in parts):
         return '"path" must not hold a ".git" part'
+    if any(part.endswith((".", " ")) for part in parts):
+        return '"path" must not hold a part that ends in a dot or a space (Windows drops it)'
+    if any(part.split(".")[0].rstrip(" ").upper() in WINDOWS_RESERVED for part in parts):
+        return ('"path" must not hold a reserved Windows device name (CON, PRN, AUX, NUL, '
+                'COM1-9, LPT1-9, with or without an extension)')
     if not all(PATH_PART_RE.fullmatch(part) for part in parts):
         return '"path" parts hold letters, digits, ".", "_" and "-" only'
     return None
@@ -795,6 +809,14 @@ def self_test():
     for path in ("", "/plugin", "../plugin", "plugin/../x", "./plugin", "plugin/", "a//b",
                  "a\\b", "plug in", None, ".git", "plugin/.git", "a/.GIT/b", "...", "a/.../b"):
         refused("the path {!r}".format(path), _doc(_entry(path=path)), '"path"')
+    # Rule 6: portable names, as tools/verify_plugin_folder.py applies to zip members.
+    for path in ("plugin.", "a/plugin./b", "con", "CON", "plugin/nul", "aux.txt",
+                 "a/Com1/b", "lpt9.md", "prn.tar.gz"):
+        refused("the non-portable path {!r}".format(path), _doc(_entry(path=path)),
+                "ends in a dot" if any(part.endswith(".") for part in path.split("/"))
+                else "reserved Windows device name")
+    for path in ("plugin", "plugin/auditthis", "console", "nul-x", "com10", "lpt0"):
+        clean("the portable path {!r}".format(path), _doc(_entry(path=path)))
     # Rule 7.
     for sha in (None, "main", "v1.1.3", _COMMIT[:12], _COMMIT.upper(), _COMMIT + "0",
                 "0" * 64, "0" * 40, 40):

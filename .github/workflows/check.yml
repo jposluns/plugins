@@ -107,7 +107,8 @@ jobs:
       # the work tree. The checker refuses every source other than a
       # git-subdir folder of a jposluns GitHub repository pinned to a full
       # commit. With --base it refuses a removed or renamed entry, another
-      # repository for an entry and a changed field outside plugins. The
+      # repository for an entry, a new "sha" for an entry (a new pin needs the
+      # owner's review) and a changed field outside plugins. The
       # checker uses no network; the folder-equals-zip release gate
       # (tools/verify_plugin_folder.py) needs a clone and the zip, so the
       # release owner runs it before opening the pull request.

@@ -30,9 +30,12 @@ Every entry is a `git-subdir` source: a folder of
 `https://github.com/jposluns/<project>.git` pinned to a full 40-character
 commit (owner ruling, 2026-12-16). The owner's ruling is that each pinned
 commit is a release commit and that each release passes the folder-equals-zip
-gate, `tools/verify_plugin_folder.py`, which the release owner runs before the
-pull request that changes an entry's commit. No check in this repository
-enforces either: the checker uses no network and does not run the gate.
+gate, `tools/verify_plugin_folder.py`. That gate is the release owner's tool,
+run before the pull request that changes an entry's commit; it is not a check
+in this repository, and the checker uses no network and does not run it. What
+the repository enforces is the owner's review: the `marketplace-check` job
+fails for every `sha` that differs from the one on `main`, and the owner is the
+code owner of the list.
 
 ## What is checked
 
@@ -55,11 +58,13 @@ The checker checks that:
   2026-12-16). A zip (`archive`) source makes the ChatGPT/Codex workspace
   import fail;
 - the `url` is exactly `https://github.com/jposluns/<project>.git`; the `path`
-  is a relative folder with forward slashes, with no leading `/`, no empty,
-  `.` or `..` part, and only letters, digits, `.`, `_` and `-` in each part;
-  and `sha` is a full 40-character lowercase commit id. The list holds no
-  `ref`; a `ref`, if present, must have the form of a release tag name (an
-  optional `v` and numbers with `.` between them), and the checker cannot
+  is a relative folder with forward slashes, with no leading `/`, no empty
+  part, no part made only of dots, no `.git` part in any letter case, and only
+  letters, digits, `.`, `_` and `-` in each part; and `sha` is a full
+  40-character lowercase commit id other than the all-zero id. The list holds
+  no `ref`; a `ref`, if present, must have the form of a release tag name (an
+  optional `v` and at least two numbers with `.` between them, so not a
+  major-version tag such as `v1`), and the checker cannot
   confirm offline that the tag exists or that it names the same commit as
   `sha`. The repository ties an entry to its project: the `auditthis` entry
   cannot point at the repository of another project. The project of an entry
@@ -70,8 +75,9 @@ The checker checks that:
   entries never take the same project's repository: an `opfiles` entry is
   refused beside the `opf` entry, and passes in a list without it;
 - compared with the list on `main`, no entry is removed or renamed, and an
-  entry that is a folder on `main` stays on the same repository. The checker
-  cannot tell whether a commit is newer than the one on `main`;
+  entry that is a folder on `main` stays on the same repository, and keeps the
+  same `sha`: a new pin needs the owner's review, since the checker cannot tell
+  whether a commit is a release, or newer than the one on `main`;
 - compared with the list on `main`, every field outside `plugins` is the same:
   the marketplace `name` and `description`, each field of `owner` and each
   field of `metadata`. None is added, removed or changed;
@@ -81,13 +87,15 @@ The job passes only when the pull request changes
 `.claude-plugin/marketplace.json`, the checksums table in this README and
 `SHA256SUMS`, and nothing else. Any other change needs the owner's review: the
 job fails for it. `.github/CODEOWNERS` names the owner as the code owner of
-`.github/` and `tools/`, and so of the `CODEOWNERS` file itself. That file
+`.github/`, `tools/`, `.claude-plugin/marketplace.json`, `README.md` and
+`SHA256SUMS`, and so of the `CODEOWNERS` file itself. That file
 alone does not make the owner's review a condition of a merge: the "Require
 review from Code Owners" setting of `main` does (see the administrator's
 settings below).
 
-Removing or renaming an entry, moving an entry to another repository and
-changing a field outside `plugins` need the owner's review too: the job fails
+Removing or renaming an entry, moving an entry to another repository, pinning
+an entry to another commit and changing a field outside `plugins` need the
+owner's review too: the job fails
 for each of them. The `main-check` job has no earlier list to compare with, so
 it does not apply these rules.
 
@@ -115,10 +123,11 @@ protection setting. The repository administrator must:
 
 GitHub's documentation says this of "Require review from Code Owners": a pull
 request that changes a file with a code owner is merged only after a code
-owner of that file has approved it. Here the files with a code owner are the
-ones under `.github/` and `tools/`. The setting adds nothing for the list, this
-README and `SHA256SUMS`, which have no code owner; the `marketplace-check` job
-judges those. Without the setting, `CODEOWNERS` only makes GitHub ask the owner
+owner of that file has approved it. Here every file an entry-only pull request
+changes has a code owner: the list, this README and `SHA256SUMS`, beside the
+files under `.github/` and `tools/`. So with the setting, no pull request that
+pins a commit is merged without the owner's approval; the `marketplace-check`
+job judges the form. Without the setting, `CODEOWNERS` only makes GitHub ask the owner
 for a review, and a pull request can be merged without that review. The
 setting has not been tested on this repository, and this repository does not
 record which settings `main` has.
@@ -133,11 +142,10 @@ They have not been tested on this repository:
 - changing the base branch of a pull request starts the `edited` run;
 - the result of that run replaces the earlier result for the same commit.
 
-The workflow names the two actions that it uses, `actions/checkout` and
-`actions/setup-python`, by version tag and not by commit. This is left as it
-is for now: the owner will pin both to commit SHAs (TODO 61). Until then,
-whoever can move those tags can change what the job runs. The job's token can
-read the repository's contents and nothing more, and the job uses no secret.
+The workflow pins the two actions that it uses, `actions/checkout` and
+`actions/setup-python`, to full commit SHAs; the comments beside them name the
+version tags (v4 and v5). The job's token can read the repository's contents
+and nothing more, and the job uses no secret.
 
 ## Checksums
 
@@ -190,15 +198,20 @@ both, and the `marketplace-check` job fails when either does not match the list.
 
 ## Other ways to install
 
-Each project also publishes its plugin as a release zip, outside this list:
+Each project also publishes its plugin as a release zip, outside this list.
+Where each zip is published is as reported by each project; this repository
+cannot check it, and it names no version here, because the pinned release is
+the one in the checksums table above:
 
-- SecureConfig: the 1.1.3 zip, `secureconfig-plugin-1.1.3.zip`, is an asset of
-  the release on https://github.com/jposluns/secureconfig/releases. The
-  download folder at https://secureconfig.ai/downloads/ still serves 1.1.2.
-- AuditThis: https://auditthis.ai/downloads/auditthis-plugin-2.25.0.zip.
-- CleanLanguage: https://github.com/jposluns/cleanlanguage/releases.
+- SecureConfig: see https://github.com/jposluns/secureconfig/releases and the
+  project's install page.
+- AuditThis: see https://auditthis.ai/downloads/ (the download folder of the
+  zip that `main` listed before this change) and the project's install page.
+- CleanLanguage: see https://github.com/jposluns/cleanlanguage/releases and the
+  project's install page.
 
-The hashes list holds one digest for each release. What the digest covers
+The hashes list holds digests under `release` rows; this repository does not
+show that a row exists for each release (see "Checksums"). What a digest covers
 depends on the project. For some projects it is the SHA-256 of the release zip.
 For some it is the SHA-256 of the release's `SHA256SUMS` file, which lists the
 hash of every release file. The head of the list says what each project's

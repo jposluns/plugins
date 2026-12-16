@@ -22,7 +22,9 @@ workspace sync fail, so every other source type is refused.
 
 What it checks:
 
-  1. The file is valid JSON: UTF-8, no byte order mark, no duplicate keys.
+  1. The file is valid JSON: UTF-8, no byte order mark, no duplicate keys,
+     and no lone UTF-16 surrogate escape (\\ud800 to \\udfff) in a key or a
+     value, which strict JSON parsers refuse.
   2. The required fields are present: name, owner.name and plugins at the top
      level; name and source in every entry. The marketplace name is "jposluns"
      and owner.name is "Jeff Posluns", both exactly.
@@ -36,15 +38,17 @@ What it checks:
      the host github.com, the owner jposluns, and ".git" at the end. No other
      spelling (no "jposluns/<repository>" shorthand, no URL without ".git").
   6. "path" is a relative path with forward slashes: no leading "/", no "\\",
-     and no empty, "." or ".." part. Each part holds letters, digits, ".",
-     "_" and "-" only.
+     no empty part, no part made only of dots, and no ".git" part in any
+     letter case. Each part holds letters, digits, ".", "_" and "-" only.
   7. "sha" is required and is exactly 40 lowercase hex characters: a full
-     commit id. A branch name, a tag name or a short id is refused.
+     commit id, not the all-zero id. A branch name, a tag name or a short id
+     is refused.
      "ref" is not needed (Claude Code checks out sha when both are set) and
      the list holds none. If an entry holds one, it must be a release tag
-     name: an optional "v" and numbers with "." between them (v1.1.3, 2.25.0).
-     A branch-like moving name (main, master, HEAD, refs/heads/..., or any
-     other name) is refused. That the ref names the same commit as sha cannot
+     name: an optional "v" and at least two numbers with "." between them
+     (v1.1.3, 2.25.0). A branch-like moving name (main, master, HEAD,
+     refs/heads/..., a major-version tag such as v1, or any other name) is
+     refused. That the ref names the same commit as sha cannot
      be checked here: that needs the repository, and this checker uses no
      network. The folder gate (tools/verify_plugin_folder.py) is run by the
      release owner on a checkout of sha, not of ref.
@@ -71,8 +75,11 @@ What it checks:
      Every entry name of the base file is still in the file, so an entry is
      not removed or renamed. For an entry that is a git-subdir entry in the
      base file too, "url" equals the base entry's url: an entry stays on its
-     repository. Every top-level field other than plugins equals the base
-     file's field, and so does every field of owner and of metadata.
+     repository, and "sha" equals the base entry's sha: a new pin needs the
+     owner's review, like a change outside plugins, because this checker
+     cannot tell that a commit is a release whose folder passed the gate.
+     Every top-level field other than plugins equals the base file's field,
+     and so does every field of owner and of metadata.
 
 What it does not check: it does not clone a repository, so it does not know
 that the commit exists, that it is in the public repository, that it is a
@@ -135,6 +142,10 @@ BASE_FIELD_PROBLEM = ('base: the field "{}" is not the same as in the base branc
                       'change outside "plugins" needs the owner\'s review')
 BASE_REPO_PROBLEM = ('"url" {} is not the repository of this entry on the base branch, {}; '
                      'an entry stays on its repository')
+BASE_SHA_PROBLEM = ('base: "sha" {} is not the commit of this entry on the base branch, {}; a '
+                    'new pin needs the owner\'s review (a release commit whose folder passed '
+                    'tools/verify_plugin_folder.py)')
+NULL_COMMIT = "0" * 40
 
 CATALOGUE_NAME = ".claude-plugin/marketplace.json"
 CHECKSUMS_BEGIN = "<!-- checksums:begin -->"
@@ -144,7 +155,7 @@ NAME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 REPO_URL_RE = re.compile(r"https://github\.com/jposluns/([A-Za-z0-9_-][A-Za-z0-9._-]*)\.git")
 PATH_PART_RE = re.compile(r"[A-Za-z0-9._-]+")
-RELEASE_TAG_RE = re.compile(r"v?[0-9]+(?:\.[0-9]+)*")
+RELEASE_TAG_RE = re.compile(r"v?[0-9]+(?:\.[0-9]+)+")
 
 
 # --------------------------------------------------------------------------
@@ -175,10 +186,29 @@ def _parse_json(raw):
     except UnicodeDecodeError:
         return None, "file is not UTF-8"
     try:
-        return json.loads(text, object_pairs_hook=_no_duplicate_keys,
-                          parse_constant=_no_constants), None
+        document = json.loads(text, object_pairs_hook=_no_duplicate_keys,
+                              parse_constant=_no_constants)
     except (ValueError, RecursionError) as error:
         return None, "invalid JSON: {}".format(error)
+    if _has_surrogate(document):
+        return None, "invalid JSON: a lone UTF-16 surrogate escape (\\ud800 to \\udfff)"
+    return document, None
+
+
+def _has_surrogate(value):
+    """True when a string key or value holds a code point from U+D800 to U+DFFF."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if any(0xD800 <= ord(char) <= 0xDFFF for char in item):
+                return True
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
 
 
 def _is_text(value):
@@ -202,8 +232,10 @@ def check_subdir_path(value):
     if "\\" in value or value.startswith("/"):
         return '"path" must be a relative path with forward slashes, not starting with "/"'
     parts = value.split("/")
-    if any(part in ("", ".", "..") for part in parts):
-        return '"path" must not hold empty, "." or ".." parts'
+    if any(part == "" or set(part) == {"."} for part in parts):
+        return '"path" must not hold empty parts or parts made only of dots'
+    if any(part.casefold() == ".git" for part in parts):
+        return '"path" must not hold a ".git" part'
     if not all(PATH_PART_RE.fullmatch(part) for part in parts):
         return '"path" parts hold letters, digits, ".", "_" and "-" only'
     return None
@@ -213,7 +245,8 @@ def check_ref(value):
     """Return a problem text, or None for a ref that is a release tag name (rule 7)."""
     if not isinstance(value, str) or not RELEASE_TAG_RE.fullmatch(value):
         return ('"ref" {!r} is not accepted: a ref, when present, must be a release tag name '
-                '(an optional "v" and numbers with "." between them), never a branch or other '
+                '(an optional "v" and at least two numbers with "." between them), never a '
+                'branch, a major-version tag such as "v1" or other '
                 'moving name; the list needs no ref, since "sha" pins the commit'.format(value))
     return None
 
@@ -257,9 +290,10 @@ def _check_source(source, label, problems, name=None, base=None):
     if path_problem:
         problems.append("{}: {}".format(label, path_problem))
     sha = source.get("sha")
-    if not isinstance(sha, str) or not COMMIT_RE.fullmatch(sha):
+    if not isinstance(sha, str) or not COMMIT_RE.fullmatch(sha) or sha == NULL_COMMIT:
         problems.append('{}: "sha" is required and must be the full 40-character lowercase hex '
-                        'commit id (never a branch, a tag or a short id)'.format(label))
+                        'commit id (never a branch, a tag, a short id or the all-zero '
+                        'id)'.format(label))
     if "ref" in source:
         ref_problem = check_ref(source["ref"])
         if ref_problem:
@@ -270,6 +304,13 @@ def _check_source(source, label, problems, name=None, base=None):
             and base_source.get("url") != source.get("url")):
         problems.append("{}: {}".format(label, BASE_REPO_PROBLEM.format(
             source.get("url"), base_source.get("url"))))
+    # Rule 12: a new pin, like a change outside "plugins", needs the owner. A
+    # base entry that is not git-subdir (the archive entries of before the
+    # move) has no commit to compare, so the move itself is the owner's merge.
+    if (isinstance(base_source, dict) and base_source.get("source") == PINNED_SOURCE
+            and base_source.get("sha") != sha):
+        problems.append("{}: {}".format(label, BASE_SHA_PROBLEM.format(
+            sha, base_source.get("sha"))))
 
 
 def _base_entries(base_raw):
@@ -677,6 +718,13 @@ def self_test():
     refused("duplicate keys", b'{"name": "a", "name": "b"}', "duplicate key")
     refused("NaN", b'{"name": NaN}', "not valid JSON")
     refused("text that is not UTF-8", b'\xff', "not UTF-8")
+    refused("a lone surrogate in a value",
+            _raw(_doc()).replace(b'"Test list."', b'"bad \\ud800 text"'), "lone UTF-16 surrogate")
+    refused("a lone surrogate in a key",
+            _raw(_doc()).replace(b'"description": "Test list."', b'"\\udfff": 1'),
+            "lone UTF-16 surrogate")
+    clean("a paired surrogate escape (an emoji)",
+          json.loads(_raw(_doc()).replace(b'"Test list."', b'"ok \\ud83d\\ude00"')))
     # Rules 2, 3, 10.
     document = _doc()
     document["name"] = "other"
@@ -733,11 +781,11 @@ def self_test():
         refused("the url {!r}".format(url), _doc(_entry(url=url)), '"url" is required')
     # Rule 6.
     for path in ("", "/plugin", "../plugin", "plugin/../x", "./plugin", "plugin/", "a//b",
-                 "a\\b", "plug in", None):
+                 "a\\b", "plug in", None, ".git", "plugin/.git", "a/.GIT/b", "...", "a/.../b"):
         refused("the path {!r}".format(path), _doc(_entry(path=path)), '"path"')
     # Rule 7.
     for sha in (None, "main", "v1.1.3", _COMMIT[:12], _COMMIT.upper(), _COMMIT + "0",
-                "0" * 64, 40):
+                "0" * 64, "0" * 40, 40):
         refused("the sha {!r}".format(sha), _doc(_entry(sha=sha)), '"sha" is required')
     entry = _entry()
     del entry["source"]["sha"]
@@ -746,7 +794,7 @@ def self_test():
     del entry["source"]["sha"]
     refused("a ref with no sha", _doc(entry), '"sha" is required')
     for ref in ("main", "master", "HEAD", "refs/heads/main", "release", "v1.x", "latest",
-                "refs/tags/v1.0.0", "", 1):
+                "refs/tags/v1.0.0", "", 1, "v1", "1", "2026", "v1."):
         refused("the ref {!r}".format(ref), _doc(_entry(ref=ref)), '"ref"')
     # Rule 9.
     entry = _entry()
@@ -767,8 +815,10 @@ def self_test():
                  _entry("opfiles")), "two entries never take the same project's repository")
     # Rule 12.
     base = _doc(_entry("alpha"), _entry("beta"))
-    clean("a new commit against the base",
-          _doc(_entry("alpha", sha=_COMMIT_B), _entry("beta")), base)
+    clean("the same commits as the base", _doc(_entry("alpha"), _entry("beta")), base)
+    refused("a new commit against the base (needs the owner)",
+            _doc(_entry("alpha", sha=_COMMIT_B), _entry("beta")), 'base: "sha" ' + _COMMIT_B,
+            base)
     clean("a new entry against the base", _doc(_entry("alpha"), _entry("beta"),
                                                 _entry("gamma")), base)
     archive_base = _doc(dict(_entry("alpha"), source={
@@ -791,7 +841,7 @@ def self_test():
     raw = _raw(_doc(_entry("alpha"), _entry("beta", path="plugin/beta")))
     block = checksum_block(raw)
     record("the checksums block lists the file and each entry",
-           block is not None and len(block) == 7 and _COMMIT in block[5]
+           block is not None and len(block) == 5 + len(json.loads(raw)["plugins"]) and _COMMIT in block[5]
            and "`jposluns/beta`, folder `plugin/beta`" in block[5], repr(block))
     record("no checksums block for an archive entry",
            checksum_block(_raw(archive_base)) is None)

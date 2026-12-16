@@ -1,17 +1,22 @@
 ## What this pull request does
 
 - [ ] Adds an entry
-- [ ] Updates an entry (new version)
+- [ ] Updates an entry (new release commit)
 - [ ] Something else (needs owner review)
 
 Plugin name:
-Source (zip URL):
-Release link:
+Repository (`https://github.com/jposluns/<project>.git`):
+Folder (`path`):
+Commit (`sha`, 40 lowercase hex):
+Release tag of that commit (for information; the list carries no tag):
+Release zip and its published sha256:
 
 ## Entry-only checklist
 
-The `marketplace-check` job checks every line of this list, and fails when one
-does not hold.
+The `marketplace-check` job checks the form of each line below. It cannot
+check that the commit is a release or that its folder equals the release zip;
+the owner checks that, and every new or changed `sha` fails the job until the
+owner reviews it.
 
 - [ ] Only `.claude-plugin/marketplace.json`, the checksums table in
       `README.md` and `SHA256SUMS` changed. The table and the `SHA256SUMS` line
@@ -21,19 +26,23 @@ does not hold.
       `main`: the marketplace `name` and `description`, each field of `owner`
       and each field of `metadata`. No entry is removed or renamed.
 - [ ] The entry holds only `name`, `description` and `source`, and the source
-      is an archive source (owner ruling D-164).
-- [ ] The archive source is an https URL on an allow-listed host. Its file name
-      is `<project>-plugin-<version>.zip`, and its `sha256` equals the one
-      `release` row for that artifact and version in
-      https://posluns.dev/hashes.txt.
-      The project is the entry name, unless `ENTRY_PROJECTS` in
-      `tools/check_marketplace.py` gives the entry another one (owner ruling,
-      2026-12-12: zips are named after the project). An entry named after a
-      project is refused when the list also holds an entry that
-      `ENTRY_PROJECTS` gives that project: an `opfiles` entry is refused beside
-      the `opf` entry, and passes in a list without it.
-- [ ] For an entry that `main` already holds as a zip: the host of the URL is
-      the one on `main`, and the version is not lower than the one on `main`.
+      is a `git-subdir` source (owner ruling, 2026-12-16) with only `source`,
+      `url`, `path` and `sha`.
+- [ ] `url` is exactly `https://github.com/jposluns/<project>.git`. The
+      project is the entry name, unless `ENTRY_PROJECTS` in
+      `tools/check_marketplace.py` gives the entry another one. For an entry
+      that `main` already holds, the repository is the one on `main`.
+- [ ] `path` is the plugin folder, relative, with no `..`, `.git` or leading
+      `/`.
+- [ ] `sha` is the full 40-character lowercase commit id of a release of the
+      public repository, never a branch, a tag or a short id.
+- [ ] The folder at that commit equals the release zip. Paste the output of:
+
+      git clone https://github.com/jposluns/<project>.git checkout
+      git -C checkout checkout --detach <sha>
+      python3 -I -B tools/verify_plugin_folder.py --entry <name> \
+          --checkout checkout --zip <project>-plugin-<version>.zip \
+          --zip-sha256 <published sha256>
 
 If a box cannot be ticked, this is not an entry-only pull request. Say why and
 wait for owner review.

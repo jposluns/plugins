@@ -44,9 +44,12 @@ The gate then checks, in order:
      other than the UTF-8 and deflate option bits, or an extra field other
      than the Info-ZIP timestamp (0x5455) and Unix UID/GID (0x7875) fields;
      the Unicode Path field (0x7075) and every unknown id are refused. An
-     allowed field appears at most once, its payload has exactly the shape
-     its id defines, and a member's local and central extra blocks are
-     byte-identical. A name that is not ASCII carries the UTF-8 flag. Every
+     allowed field appears at most once in a header, and its payload has
+     exactly the shape its id defines. A member's local and central headers
+     carry the same ids in the same order, as Info-ZIP zip writes them: 0x7875
+     byte-identical in both; the central 0x5455 exactly the local flags byte,
+     then the local modification time when flag bit 0 is set, and nothing
+     else. A name that is not ASCII carries the UTF-8 flag. Every
      member, folder members included: no absolute path, "\\", empty, "." or
      ".." part; not repeated; a Unix mode. A folder member is an empty stored
      folder, readable and searchable by its owner, with no setuid, setgid,
@@ -54,18 +57,21 @@ The gate then checks, in order:
      empty folder). A file member is a regular file readable by its owner,
      with no setuid, setgid, sticky or world-write bit; a mode with no
      file-type bits (such as 644) counts as a regular file, and every other
-     type (link, folder, device, FIFO, socket) is refused. Names are
+     type (link, folder, device, FIFO, socket) is refused, as is a file
+     member with the MS-DOS folder attribute (0x10). Names are
      portable: no control character or < > : " | ? * \\, no part ending in a
      dot or a space, no reserved Windows device name (CON, PRN, AUX, NUL,
      COM1-9, LPT1-9, with or without an extension); no two names, ancestors
      included, are equal after NFC normalization, case folding and NFC
      again, and no file is also a folder. Its layout is "top-folder" when
-     every member is the folder named like the last part of the entry's path (auditthis/ for
-     plugin/auditthis) or under it, and "root" otherwise; --zip-layout sets
-     it instead.
+     every member is the folder named like the last part of the entry's
+     path (auditthis/ for plugin/auditthis) or under it, and "root"
+     otherwise; --zip-layout sets it instead.
   4. The checkout is a git work tree whose HEAD is exactly the entry's sha,
      and it is clean: no change, no untracked and no ignored file (git
-     status --ignored). The commit's folder holds no submodule, no symbolic
+     status --ignored, run with no hook, file system monitor or filter
+     command; submodules are not examined, so no git command runs inside
+     one). The commit's folder holds no submodule, no symbolic
      link and no names that are not portable or collide as in step 3. Each
      part of the entry's source.path follows the same portable-name rules.
   5. A client's checkout is made here from the caller's checkout: a fresh
@@ -142,10 +148,18 @@ def _clean_env():
 
 
 # Settings a default client has, given on every call so that neither the
-# caller's config nor the checkout's own .git/config changes what is compared.
+# caller's config nor the checkout's own .git/config changes what is compared
+# or runs a command: no hook (core.hooksPath) and no file system monitor
+# (core.fsmonitor, which git status runs). The other config keys that name a
+# command do not apply to the commands run here or are disabled where they
+# are used: filter drivers in git status (_filter_overrides); diff drivers,
+# pagers and editors are not used (no diff, output to a pipe); ssh,
+# credential and proxy commands are not used (GIT_ALLOW_PROTOCOL=file); and
+# uploadpack.packObjectsHook is read only from the system, global and
+# command-line config, none of which sets it here.
 CLEAN_CONFIG = ("-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.fileMode=true",
                 "-c", "core.symlinks=true", "-c", "core.attributesFile=" + os.devnull,
-                "-c", "core.hooksPath=" + os.devnull)
+                "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false")
 
 
 def _git(checkout, *arguments, stdin=None):
@@ -160,6 +174,30 @@ def _git(checkout, *arguments, stdin=None):
         raise GateError("git {} failed: {}".format(
             " ".join(arguments), done.stderr.decode("utf-8", "replace").strip()))
     return done.stdout
+
+
+def _filter_overrides(checkout):
+    """Return -c options that empty the clean, smudge and process commands of
+    every filter driver the checkout's config defines, so that git status, which
+    may run a clean filter on a file whose stat data changed, runs none. A
+    driver marked required then makes git status fail, and the gate with it."""
+    listing = _git(checkout, "config", "-z", "--list")
+    names = set()
+    for item in listing.split(b"\0"):
+        key = _text(item.split(b"\n", 1)[0], "a config key")
+        section, _, rest = key.partition(".")
+        if section.lower() != "filter" or "." not in rest:
+            continue
+        name = rest.rsplit(".", 1)[0]
+        if "=" in name:
+            raise GateError("the checkout's config names a filter driver {!r} that cannot be "
+                            "overridden".format(name))
+        names.add(name)
+    options = []
+    for name in sorted(names):
+        for command in ("clean", "smudge", "process"):
+            options += ["-c", "filter.{}.{}=".format(name, command)]
+    return options
 
 
 def _text(data, what):
@@ -324,7 +362,8 @@ def folder_files(checkout, sha, path):
     top = Path(_text(_git(checkout, "rev-parse", "--show-toplevel"), "the top").strip())
     if top.resolve() != checkout.resolve():
         raise GateError("{} is not the top of a git work tree".format(checkout))
-    status = _git(checkout, "status", "--porcelain", "--ignored", "--untracked-files=all", "-z")
+    status = _git(checkout, *_filter_overrides(checkout), "status", "--porcelain", "--ignored",
+                  "--untracked-files=all", "--ignore-submodules=all", "-z")
     if status:
         names = [item.decode("utf-8", "replace") for item in status.split(b"\0") if item]
         raise GateError("the checkout is not clean (changed, untracked or ignored files): "
@@ -431,9 +470,12 @@ def _check_unix_ids(payload, where):
 
 def _check_extra(block, where, which):
     """Refuse an extra field other than ALLOWED_EXTRA_IDS, a repeated one, or one
-    whose payload is not exactly the shape its id defines."""
+    whose payload is not exactly the shape its id defines, and return the
+    (id, payload) pairs. A central 0x5455 field is checked against the local
+    one instead (_check_extra_pair)."""
     seen = set()
-    for ident, payload in _extra_fields(block, "{} ({} header)".format(where, which)):
+    fields = _extra_fields(block, "{} ({} header)".format(where, which))
+    for ident, payload in fields:
         if ident == 0x0001:
             raise GateError("{} uses zip64 (extra field 0x0001 in its {} header), which a zip "
                             "under {} bytes never needs".format(where, which, MAX_ZIP_BYTES))
@@ -445,8 +487,32 @@ def _check_extra(block, where, which):
             raise GateError("{} carries the extra field {:#06x} twice in its {} "
                             "header".format(where, ident, which))
         seen.add(ident)
-        checker = _check_timestamp if ident == 0x5455 else _check_unix_ids
-        checker(payload, "{} ({} header)".format(where, which))
+        if ident == 0x7875:
+            _check_unix_ids(payload, "{} ({} header)".format(where, which))
+        elif which == "local":
+            _check_timestamp(payload, "{} ({} header)".format(where, which))
+    return fields
+
+
+def _check_extra_pair(local, central, where):
+    """Hold a member's central extra fields to its local ones, as Info-ZIP zip
+    writes them: the same ids in the same order; 0x7875 byte-identical; the
+    central 0x5455 exactly the local flags byte, then the local modification
+    time when flag bit 0 is set, and nothing else."""
+    if [ident for ident, _ in local] != [ident for ident, _ in central]:
+        raise GateError("{}: its local header and central record carry different extra "
+                        "fields, or the same ones in another order".format(where))
+    for (ident, local_payload), (_, central_payload) in zip(local, central):
+        if ident == 0x5455:
+            expected = local_payload[:1] + (local_payload[1:5] if local_payload[0] & 1
+                                            else b"")
+            if central_payload != expected:
+                raise GateError("{}: its central 0x5455 field is not the local flags byte "
+                                "followed by the local modification time when flag bit 0 "
+                                "is set".format(where))
+        elif central_payload != local_payload:
+            raise GateError("{}: its 0x7875 field is not byte-identical in the local "
+                            "header and the central record".format(where))
 
 
 def _check_version(version, method, where):
@@ -576,7 +642,7 @@ def _check_zip_bytes(body, infos):
         if 0xFFFFFFFF in (compress_size, file_size, header_offset):
             raise GateError("{} uses zip64, which a zip under {} bytes never needs".format(
                 where, MAX_ZIP_BYTES))
-        _check_extra(central_extra, where, "central")
+        central_fields = _check_extra(central_extra, where, "central")
         try:
             name = raw_name.decode("utf-8" if flags & 0x0800 else "ascii")
         except UnicodeDecodeError:
@@ -595,10 +661,7 @@ def _check_zip_bytes(body, infos):
         local_name = body[start:start + local_name_length]
         local_extra = body[start + local_name_length:
                            start + local_name_length + local_extra_length]
-        _check_extra(local_extra, where, "local")
-        if local_extra != central_extra:
-            raise GateError("{}: its local header's extra block is not byte-identical to its "
-                            "central record's".format(where))
+        _check_extra_pair(_check_extra(local_extra, where, "local"), central_fields, where)
         if 0xFFFFFFFF in local_fields[7:9]:
             raise GateError("{} uses zip64 in its local header, which a zip under {} bytes "
                             "never needs".format(where, MAX_ZIP_BYTES))
@@ -666,10 +729,11 @@ def zip_files(zip_path, expected_sha256, path, layout="auto", body=None):
         # A mode with no file-type bits (for example 644, as some zip writers
         # store it) is a regular file to extractors; any type bits other than
         # a regular file's (link, folder, device, FIFO, socket) are refused, as
-        # is a typeless member that carries the MS-DOS folder attribute (0x10).
+        # is a file member, typed or typeless, that carries the MS-DOS folder
+        # attribute (0x10), which an extractor that reads the low word takes
+        # for a folder.
         file_type = stat.S_IFMT(mode)
-        if (file_type and not stat.S_ISREG(mode)) or (not file_type
-                                                      and info.external_attr & 0x10):
+        if (file_type and not stat.S_ISREG(mode)) or info.external_attr & 0x10:
             raise GateError("zip member {!r} is not a regular file".format(name))
         if not mode & 0o400 or mode & 0o7002:
             raise GateError("zip member {!r} has the mode {:o}: a file must be readable by its "
@@ -961,6 +1025,26 @@ def self_test():
             passes("a zip with files at the root", root_zip, root_sha,
                    fragment="zip layout root")
             passes("a root zip with --zip-layout root", root_zip, root_sha, "root")
+            # The checkout's own config names a file system monitor and a
+            # filter driver; git status runs neither (round-5 review A LOW-2).
+            hooked = scratch / "hooked"
+            git(scratch, "clone", "-q", "--no-local", str(origin), str(hooked))
+            git(hooked, "checkout", "-q", "--detach", sha)
+            ran = scratch / "ran"
+            ran.mkdir()
+            git(hooked, "config", "core.fsmonitor",
+                "touch '{}'; exit 1".format(ran / "fsmonitor"))
+            git(hooked, "config", "filter.evil.clean", "touch '{}'; cat".format(ran / "clean"))
+            (hooked / ".git" / "info").mkdir(exist_ok=True)
+            (hooked / ".git" / "info" / "attributes").write_bytes(b"* filter=evil\n")
+            os.utime(hooked / "README.md", (2000000000, 2000000000))
+            got, text = run(top_zip, top_sha, repo=hooked)
+            record("git status runs no fsmonitor or filter command from the checkout's config",
+                   got == 0 and not any(ran.iterdir()), text)
+            git(hooked, "config", "filter.evil.required", "true")
+            got, text = run(top_zip, top_sha, repo=hooked)
+            record("a required filter driver, emptied, fails the gate closed",
+                   got == 1 and "FAIL" in text and not any(ran.iterdir()), text)
             fails("a top-folder zip read as root", "only in the zip: plugin/notes.txt",
                   top_zip, top_sha, "root")
             fails("a wrong zip sha256", "not the expected", top_zip, "0" * 64)
@@ -1129,6 +1213,13 @@ def self_test():
             fails("a typeless member with the MS-DOS folder attribute", "not a regular file",
                   path, _digest_of(path, _patch(path.read_bytes(), "plugin/extra.md",
                                                 central=((38, b"\x10"),))))
+            # The folder attribute is refused on a typed regular file too
+            # (round-5 review A LOW-1).
+            path = scratch / "regular-dos-folder.zip"
+            _zip_with(path, [("plugin/extra.md", b"x", 0o100644)], _CHECKED_OUT)
+            fails("a regular-file member (100644) with the MS-DOS folder attribute",
+                  "not a regular file", path, _digest_of(path, _patch(
+                      path.read_bytes(), "plugin/extra.md", central=((38, b"\x10"),))))
             path = scratch / "typeless-folder.zip"
             fails("a folder member with a typeless mode", "not an empty folder", path,
                   _zip_with(path, [("plugin/bin/", b"", 0o755)], _CHECKED_OUT))
@@ -1318,8 +1409,9 @@ def self_test():
                  version(plain_body, "plugin/extra/a.md", b"\x0a\x00")),
             ]
 
-            # Allowed extra fields: exact payload shapes, and the local and
-            # central blocks byte-identical (round-4 review A LOW-1).
+            # Allowed extra fields: exact payload shapes, and the central
+            # fields held to the local ones as Info-ZIP writes them (round-5
+            # review A MEDIUM-1).
             def split_extra(local, central):
                 info = zipfile.ZipInfo("plugin/extra/a.md")
                 info.create_system = 3
@@ -1343,11 +1435,18 @@ def self_test():
             def both(extra):
                 return split_extra(extra, extra)
 
-            stamp = field(0x5455, b"\x03" + b"\x00\x00\x00\x60" * 2)
+            # Info-ZIP zip's real shape: local 5455 0900 03 <mtime> <atime>,
+            # central 5455 0500 03 <mtime>, and 7875 the same in both.
+            mtime, atime = b"\x00\x00\x00\x60", b"\x10\x00\x00\x60"
+            stamp = field(0x5455, b"\x03" + mtime + atime)
+            central_stamp = field(0x5455, b"\x03" + mtime)
             owner = field(0x7875, b"\x01\x04\xe8\x03\x00\x00\x04\xe8\x03\x00\x00")
             cases += [
-                ("timestamp and UID/GID fields, the same in both headers", None,
-                 both(stamp + owner)),
+                ("Info-ZIP's timestamp and UID/GID fields (a short central timestamp)", None,
+                 split_extra(stamp + owner, central_stamp + owner)),
+                ("an access-time-only timestamp, its central field the flags byte alone",
+                 None, split_extra(field(0x5455, b"\x02" + atime), field(0x5455, b"\x02"))),
+                ("a UID/GID field alone, the same in both headers", None, both(owner)),
                 ("a timestamp field with arbitrary bytes after its times",
                  "not a plain timestamp", both(field(0x5455, b"\x01" + b"\0" * 4
                                                      + b"PK\x03\x04#!/bin/sh\n"))),
@@ -1364,14 +1463,35 @@ def self_test():
                  both(field(0x7875, b"\x01\x04\x00\x00"))),
                 ("an empty UID/GID field", "not a plain Unix UID/GID", both(field(0x7875, b""))),
                 ("an extra field repeated in one header", "twice", both(stamp + stamp)),
-                ("an extra field in the local header only", "byte-identical",
+                ("a timestamp repeated in the central record", "twice",
+                 split_extra(stamp, central_stamp + central_stamp)),
+                ("an extra field in the local header only", "different extra fields",
                  split_extra(stamp, b"")),
-                ("an extra field in the central record only", "byte-identical",
-                 split_extra(b"", stamp)),
-                ("timestamp fields that differ between the headers", "byte-identical",
-                 split_extra(stamp, field(0x5455, b"\x03" + b"\x00\x00\x00\x61" * 2))),
-                ("extra fields in another order in each header", "byte-identical",
-                 split_extra(stamp + owner, owner + stamp)),
+                ("an extra field in the central record only", "different extra fields",
+                 split_extra(b"", central_stamp)),
+                ("extra fields in another order in each header", "different extra fields",
+                 split_extra(stamp + owner, owner + central_stamp)),
+                ("a central timestamp with another modification time", "central 0x5455",
+                 split_extra(stamp, field(0x5455, b"\x03\x00\x00\x00\x61"))),
+                ("a central timestamp with another flags byte", "central 0x5455",
+                 split_extra(stamp, field(0x5455, b"\x01" + mtime))),
+                ("a central timestamp that repeats the whole local one", "central 0x5455",
+                 both(stamp)),
+                ("a central timestamp with a byte after the time", "central 0x5455",
+                 split_extra(stamp, field(0x5455, b"\x03" + mtime + b"\x00"))),
+                ("a central timestamp with no time when bit 0 is set", "central 0x5455",
+                 split_extra(stamp, field(0x5455, b"\x03"))),
+                ("an empty central timestamp", "central 0x5455",
+                 split_extra(stamp, field(0x5455, b""))),
+                ("a central time for an access-time-only timestamp", "central 0x5455",
+                 split_extra(field(0x5455, b"\x02" + atime), field(0x5455, b"\x02" + atime))),
+                ("UID/GID fields that differ between the headers", "0x7875 field is not "
+                 "byte-identical", split_extra(stamp + owner, central_stamp + field(
+                     0x7875, b"\x01\x04\xe9\x03\x00\x00\x04\xe8\x03\x00\x00"))),
+                ("a malformed central UID/GID field", "not a plain Unix UID/GID",
+                 split_extra(owner, field(0x7875, b"\x01\x04\x00\x00"))),
+                ("an unknown extra field in the central record only", "extra field 0xcafe",
+                 split_extra(b"", field(0xCAFE, b""))),
             ]
             for number, (name, fragment, body) in enumerate(cases):
                 path = scratch / "plain-{}.zip".format(number)

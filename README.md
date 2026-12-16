@@ -64,11 +64,11 @@ The checker checks that:
   part, no part made only of dots, no `.git` part in any letter case, only
   letters, digits, `.`, `_` and `-` in each part, no part that ends in a dot,
   and no reserved Windows device name (`CON`, `PRN`, `AUX`, `NUL`,
-  `COM1`-`COM9`, `LPT1`-`LPT9`, with or without an extension); and `sha` is a full
-  40-character lowercase commit id other than the all-zero id. The list holds
-  no `ref`; a `ref`, if present, must have the form of a release tag name (an
-  optional `v` and at least two numbers with `.` between them, so not a
-  major-version tag such as `v1`), and the checker cannot
+  `COM1`-`COM9`, `LPT1`-`LPT9`, with or without an extension); and `sha` is a
+  full 40-character lowercase commit id other than the all-zero id. The list
+  holds no `ref`; a `ref`, if present, must have the form of a release tag
+  name (an optional `v` and at least two numbers with `.` between them, so not
+  a major-version tag such as `v1`), and the checker cannot
   confirm offline that the tag exists or that it names the same commit as
   `sha`. The repository ties an entry to its project: the `auditthis` entry
   cannot point at the repository of another project. The project of an entry
@@ -92,8 +92,9 @@ The checker checks that:
 The job passes only when the pull request changes
 `.claude-plugin/marketplace.json`, the checksums table in this README and
 `SHA256SUMS`, and nothing else, and leaves every entry as it is on `main`. Any
-other change needs the owner's review: the job fails for it. `.github/CODEOWNERS`
-names the owner as the code owner of every file (`*`), and by name of
+other change needs the owner's review: the job fails for it.
+`.github/CODEOWNERS` names the owner as the code owner of every file (`*`),
+and by name of
 `.github/`, `tools/`, `.claude-plugin/marketplace.json`, `README.md` and
 `SHA256SUMS`, and so of the `CODEOWNERS` file itself. That file
 alone does not make the owner's review a condition of a merge: the "Require

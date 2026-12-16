@@ -238,9 +238,9 @@ and commit of each plugin, as they are at this commit.
 <!-- checksums:begin -->
 | Source | What it is | Pin |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `4205a467f6f15844466b5388ebecf5bddf1e87bb7152e256ac244bd5f6f13b33` |
+| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `1c251b9328ae187ba7bc387bcdee761edfff3c50d6a3bb8bd9fdadf9befb02f8` |
 | `jposluns/secureconfig`, folder `plugin` | the `secureconfig` plugin | commit `1dbaa49ecca11cf4103a564b11a7833b29912b3b` |
-| `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `bb50c084062e27c7050d69ea6e7f387d1a24a16d` |
+| `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `bea6c9c94d0bd678771cb01d34ef0c70b95e46d3` |
 | `jposluns/cleanlanguage`, folder `cleanlanguage` | the `cleanlanguage` plugin | commit `82d4838b58b3e868aeb3ff303c2e8f91d1918500` |
 | `jposluns/guardrails`, folder `plugin/aiqt` | the `aiqt` plugin | commit `d05eff1538e2fb4035f4a6cf9e6ae58c5aa9c899` |
 <!-- checksums:end -->
@@ -285,13 +285,16 @@ both, and the `marketplace-check` job fails when either does not match the list.
 Each project also publishes its plugin as a release zip, outside this list.
 This repository does not check where each project publishes the zip of the
 release pinned above. Before the move to
-pinned folders, this list named these zips, which show where the three
-projects then in the list published their zips at that time (two of them are
-of a release older than the one now pinned). The list then held no entry of
-the `guardrails` project, so no zip of it is named here:
+pinned folders, this list named zips of the three projects then in the list,
+which show where those projects published their zips at that time. The
+SecureConfig and CleanLanguage lines below are the zips the list named then,
+each of a release older than the one now pinned. The AuditThis line names the
+zip of the release pinned above, in the same download folder as the zip the
+list named then. The list then held no entry of the `guardrails` project, so
+no zip of it is named here:
 
 - SecureConfig 1.1.2: https://secureconfig.ai/downloads/secureconfig-plugin-1.1.2.zip
-- AuditThis 2.25.0: https://auditthis.ai/downloads/auditthis-plugin-2.25.0.zip
+- AuditThis 2.26.0: https://auditthis.ai/downloads/auditthis-plugin-2.26.0.zip
 - CleanLanguage 1.0.18: https://cleanlanguage.ai/downloads/cleanlanguage-plugin-1.0.18.zip
 
 The hashes list holds digests under `release` rows; this repository does not

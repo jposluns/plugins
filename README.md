@@ -1,8 +1,9 @@
 # jposluns plugins
 
 This repository is the plugin marketplace for the jposluns projects. It holds one
-list, `.claude-plugin/marketplace.json`. Each plugin lives in its own project's
-public repository or release zip.
+list, `.claude-plugin/marketplace.json`. Each entry is a folder of the project's
+public GitHub repository, pinned to a full release commit. The release zips stay
+available as another way to install (see "Other ways to install" below).
 
 ## Install
 
@@ -14,6 +15,10 @@ Then install a plugin by name:
 
     /plugin install <project>@jposluns
 
+In ChatGPT or Codex, a workspace adds the marketplace by importing the GitHub
+repository `jposluns/plugins`. OpenAI's workspace import reads
+`.claude-plugin/marketplace.json`.
+
 ## Plugins
 
 The checksums table under "Checksums" below names every plugin in the list.
@@ -21,9 +26,13 @@ The `marketplace-check` job keeps that table equal to the list, so this README
 holds no other table of plugins. The name of a plugin in that table is the
 `<project>` of the install line above.
 
-Every entry must be a release zip whose SHA-256 has a row at
-https://posluns.dev/hashes.txt (owner ruling D-164). Since owner ruling D-171
-every entry is one, and no entry is held.
+Every entry is a `git-subdir` source: a folder of
+`https://github.com/jposluns/<project>.git` pinned to a full 40-character
+commit (owner ruling, 2026-12-16). The owner's ruling is that each pinned
+commit is a release commit and that each release passes the folder-equals-zip
+gate, `tools/verify_plugin_folder.py`, which the release owner runs before the
+pull request that changes an entry's commit. No check in this repository
+enforces either: the checker uses no network and does not run the gate.
 
 ## What is checked
 
@@ -40,29 +49,29 @@ The checker checks that:
   `metadata` holds only `description` and `version`, so that a pull request
   cannot add a field that no check judges;
 - an entry holds only `name`, `description` and `source`, so that it cannot
-  carry plugin parts of its own, which no SHA-256 here would cover;
-- every entry is a zip source; a repository source is refused, pinned or not
-  (owner ruling D-164). The one exception is an entry that the checker's
-  `HELD_ENTRIES` table names field for field (owner decision D-165); the
-  checksums table below lists every held entry as not pinned. In a pull
-  request an entry is held only when `main` holds the same entry, field for
-  field: a held entry is not added, and an entry that `main` holds as a zip
-  does not become held again;
-- a zip source is an https URL on a known host, its file name is
-  `<project>-plugin-<version>.zip`, and its SHA-256 matches the one
-  `release` row for that artifact and version at
-  https://posluns.dev/hashes.txt. The file name ties an entry to its project:
-  the `auditthis` entry cannot point at the zip of another project. Zips are
-  named after the project (owner ruling, 2026-12-12). The project of an entry
+  carry plugin parts of its own, which the pinned folder does not hold;
+- every entry is a `git-subdir` source, with only the fields `source`, `url`,
+  `path`, `sha` and `ref`; any other source type is refused (owner ruling,
+  2026-12-16). A zip (`archive`) source makes the ChatGPT/Codex workspace
+  import fail;
+- the `url` is exactly `https://github.com/jposluns/<project>.git`; the `path`
+  is a relative folder with forward slashes, with no leading `/`, no empty,
+  `.` or `..` part, and only letters, digits, `.`, `_` and `-` in each part;
+  and `sha` is a full 40-character lowercase commit id. The list holds no
+  `ref`; a `ref`, if present, must have the form of a release tag name (an
+  optional `v` and numbers with `.` between them), and the checker cannot
+  confirm offline that the tag exists or that it names the same commit as
+  `sha`. The repository ties an entry to its project: the `auditthis` entry
+  cannot point at the repository of another project. The project of an entry
   is its name, unless the checker's `ENTRY_PROJECTS` table gives it another
-  one: the `opf` entry belongs to the `opfiles` project and takes
-  `opfiles-plugin-<version>.zip`. An entry named after a project is refused
+  one: the `opf` entry belongs to the `opfiles` project and takes the
+  repository `jposluns/opfiles`. An entry named after a project is refused
   when the list also holds an entry that the table gives that project, so two
-  entries never take the same project's zip: an `opfiles` entry is refused
-  beside the `opf` entry, and passes in a list without it;
-- compared with the list on `main`, no entry is removed or renamed, the zip of
-  an entry stays on the host that it has on `main`, and its version is not
-  lower than the version on `main`. A new entry may use any known host;
+  entries never take the same project's repository: an `opfiles` entry is
+  refused beside the `opf` entry, and passes in a list without it;
+- compared with the list on `main`, no entry is removed or renamed, and an
+  entry that is a folder on `main` stays on the same repository. The checker
+  cannot tell whether a commit is newer than the one on `main`;
 - compared with the list on `main`, every field outside `plugins` is the same:
   the marketplace `name` and `description`, each field of `owner` and each
   field of `metadata`. None is added, removed or changed;
@@ -77,11 +86,10 @@ alone does not make the owner's review a condition of a merge: the "Require
 review from Code Owners" setting of `main` does (see the administrator's
 settings below).
 
-Removing or renaming an entry, moving an entry to another host, going back to
-an earlier version, making an entry held and changing a field outside
-`plugins` need the owner's review too: the job fails for each of them. The
-`main-check` job has no earlier list to compare with, so it does not apply
-these rules.
+Removing or renaming an entry, moving an entry to another repository and
+changing a field outside `plugins` need the owner's review too: the job fails
+for each of them. The `main-check` job has no earlier list to compare with, so
+it does not apply these rules.
 
 The job judges a pull request against `main` as it was when the job started,
 and nothing starts it again when `main` changes. So a pull request is merged
@@ -131,26 +139,18 @@ is for now: the owner will pin both to commit SHAs (TODO 61). Until then,
 whoever can move those tags can change what the job runs. The job's token can
 read the repository's contents and nothing more, and the job uses no secret.
 
-The hashes list holds one digest for each release. What the digest covers
-depends on the project. For some projects it is the SHA-256 of the release zip.
-For some it is the SHA-256 of the release's `SHA256SUMS` file, which lists the
-hash of every release file. The head of the list says what each project's
-digest covers. To check a download yourself, compare as the project's install
-page says.
-
 ## Checksums
 
-The table gives the SHA-256 of the marketplace file and of each plugin zip, as
-they are at this commit. A held entry has no zip, and the table lists it as not
-pinned.
+The table gives the SHA-256 of the marketplace file and the repository, folder
+and commit of each plugin, as they are at this commit.
 
 <!-- checksums:begin -->
-| File | What it is | SHA-256 |
+| Source | What it is | Pin |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | `9a1da437c43c2d838705ad38668470f2f90c6ccbbfc0c8964247589d3a995b45` |
-| `secureconfig-plugin-1.1.2.zip` | the `secureconfig` plugin | `1ddd6b1bb61302205fa169613b5df2a439493be3036ca4efc3a9c211d1407083` |
-| `auditthis-plugin-2.25.0.zip` | the `auditthis` plugin | `12f861fb9bdc9600d8c445fe4bc0bbb6f3978fbd0ceef5da5135f87ecf1afb0f` |
-| `cleanlanguage-plugin-1.0.18.zip` | the `cleanlanguage` plugin | `c652be9a37e7632819d231593782d95ad048c0410247f9cfe1e0e62451bf881a` |
+| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `6867422aff6a0bfd2f4050544b36652d4d838b371687b29db783014e61db284d` |
+| `jposluns/secureconfig`, folder `plugin` | the `secureconfig` plugin | commit `1dbaa49ecca11cf4103a564b11a7833b29912b3b` |
+| `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `bb50c084062e27c7050d69ea6e7f387d1a24a16d` |
+| `jposluns/cleanlanguage`, folder `cleanlanguage` | the `cleanlanguage` plugin | commit `82d4838b58b3e868aeb3ff303c2e8f91d1918500` |
 <!-- checksums:end -->
 
 The table and `SHA256SUMS` are in this repository, beside the list. They show
@@ -160,8 +160,11 @@ this repository can change the list, the table and `SHA256SUMS` together.
 The separate channel is https://posluns.dev/hashes.txt, which is published
 apart from this repository:
 
-- A plugin zip has a `release` row there under its artifact name and version.
-  The `marketplace-check` job fails for an entry whose zip has no such row.
+- Plugin zips are listed there as `release` rows under their artifact name and
+  version. This list names no zip, so the `marketplace-check` job does not look
+  those rows up, and this repository does not show that a row exists for each
+  release. The release owner's gate, `tools/verify_plugin_folder.py`, compares
+  a release zip with the pinned folder.
 - The marketplace file has rows there under `jposluns-plugins`, each with the
   commit of this repository that it is for. The owner adds a row by hand after
   a change is merged here, and no check enforces it, so the newest marketplace
@@ -184,6 +187,28 @@ digest.
 Whoever changes the list updates the table and `SHA256SUMS` in the same pull
 request. `python3 -I -B tools/check_marketplace.py --print-checksums` prints
 both, and the `marketplace-check` job fails when either does not match the list.
+
+## Other ways to install
+
+Each project also publishes its plugin as a release zip, outside this list:
+
+- SecureConfig: the 1.1.3 zip, `secureconfig-plugin-1.1.3.zip`, is an asset of
+  the release on https://github.com/jposluns/secureconfig/releases. The
+  download folder at https://secureconfig.ai/downloads/ still serves 1.1.2.
+- AuditThis: https://auditthis.ai/downloads/auditthis-plugin-2.25.0.zip.
+- CleanLanguage: https://github.com/jposluns/cleanlanguage/releases.
+
+The hashes list holds one digest for each release. What the digest covers
+depends on the project. For some projects it is the SHA-256 of the release zip.
+For some it is the SHA-256 of the release's `SHA256SUMS` file, which lists the
+hash of every release file. The head of the list says what each project's
+digest covers. To check a download yourself, compare as the project's install
+page says.
+
+The projects reported that the folder at each pinned commit equals that
+release's zip. `tools/verify_plugin_folder.py` makes that comparison (file
+list, executable bits and bytes); this repository holds no record of a run of
+it on these releases.
 
 ## Problems
 

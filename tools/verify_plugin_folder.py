@@ -25,22 +25,37 @@ The gate then checks, in order:
   2. The marketplace list (--marketplace, default the repository's own
      .claude-plugin/marketplace.json) passes every rule of
      tools/check_marketplace.py, and holds exactly one entry --entry.
-  3. The zip is read. Every byte belongs to one member, in order from offset
-     0, then the central directory and an end record with no comment (no
-     prepended, concatenated or trailing data). Every member, folder members
-     included: no absolute path, "\\", empty, "." or ".." part, ":" or
-     control character; not repeated; not encrypted; a Unix mode. A folder
-     member is an empty folder; a file member is a regular file readable by
-     its owner, with no setuid, setgid, sticky or world-write bit. No two
-     names are equal after NFC normalization and case folding, and no file is
-     also a folder. Its layout is "top-folder" when every member is the
+  3. The zip is read, and only a plain, simple zip is accepted; anything
+     else is refused with a named error. Every byte belongs to one member, in
+     order from offset 0 with no gap or overlap, then the central directory
+     in the same order, then an end record with no comment (no data before
+     the first member, between members or after the end record). Each
+     member's local header equals its central record: version, flags,
+     method, time, sizes, CRC and name bytes. No member is encrypted, has a
+     data descriptor, uses zip64 (a zip under the size limit never needs
+     it), has a comment, a method other than stored or deflated, a flag
+     other than the UTF-8 and deflate option bits, or an extra field other
+     than the Info-ZIP timestamp (0x5455) and Unix UID/GID (0x7875) fields;
+     the Unicode Path field (0x7075) and every unknown id are refused. A name
+     that is not ASCII carries the UTF-8 flag. Every member, folder members
+     included: no absolute path, "\\", empty, "." or ".." part; not
+     repeated; a Unix mode. A folder member is an empty stored folder,
+     readable and searchable by its owner, with no setuid, setgid, sticky or
+     world-write bit, and an ancestor of a file (a commit holds no empty
+     folder). A file member is a regular file readable by its owner, with no
+     setuid, setgid, sticky or world-write bit. Names are portable: no
+     control character or < > : " | ? * \\, no part ending in a dot or a
+     space, no reserved Windows device name (CON, PRN, AUX, NUL, COM1-9,
+     LPT1-9, with or without an extension); no two names, ancestors
+     included, are equal after NFC normalization and case folding, and no
+     file is also a folder. Its layout is "top-folder" when every member is the
      folder named like the last part of the entry's path (auditthis/ for
      plugin/auditthis) or under it, and "root" otherwise; --zip-layout sets
      it instead.
   4. The checkout is a git work tree whose HEAD is exactly the entry's sha,
      and it is clean: no change, no untracked and no ignored file (git
      status --ignored). The commit's folder holds no submodule, no symbolic
-     link and no names that collide as in step 3.
+     link and no names that are not portable or collide as in step 3.
   5. A client's checkout is made here from the caller's checkout: a fresh
      clone at the sha, with no system or global git config, no caller GIT_*
      variable, and core.autocrlf=false, core.eol=lf, core.fileMode=true. Its
@@ -141,26 +156,45 @@ def _text(data, what):
         raise GateError("{} is not UTF-8: {!r}".format(what, data[:80])) from None
 
 
+WINDOWS_INVALID = frozenset('<>:"|?*\\')
+WINDOWS_RESERVED = frozenset(
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    + ["{}{}".format(device, digit) for device in ("COM", "LPT")
+       for digit in "123456789¹²³"])
+
+
+def _check_part(part, name, where):
+    """Refuse a path part that is not portable to Windows, macOS and Linux."""
+    if any(char in WINDOWS_INVALID or ord(char) < 0x20 or ord(char) == 0x7F for char in part):
+        raise GateError("{}: {!r} holds a control character or one of the characters "
+                        "< > : \" | ? * \\ that Windows refuses".format(where, name))
+    if part.endswith((".", " ")):
+        raise GateError("{}: {!r} has a part that ends in a dot or a space, which Windows "
+                        "drops".format(where, name))
+    if part.split(".")[0].rstrip(" ").upper() in WINDOWS_RESERVED:
+        raise GateError("{}: {!r} has a part that is a reserved Windows device name".format(
+            where, name))
+
+
 def _check_names(files, where, folders=()):
-    """Refuse names that collide on a case-insensitive or normalizing file system.
+    """Refuse names that are not portable or that collide on a case-insensitive file system.
 
     FILES is an iterable of relative file paths and FOLDERS of folder paths
-    named on their own (zip folder members). A file must not also be a
-    folder, no two paths may be equal after NFC normalization and case
-    folding, and no part may hold ":" or a control character.
+    named on their own (zip folder members). No part may hold a control
+    character or a character Windows refuses, end in a dot or a space, or be
+    a reserved Windows device name. A file must not also be a folder, and no
+    two paths (files, folder members and the ancestors of both) may be equal
+    after NFC normalization and case folding.
     """
     files = list(files)
-    dirs = set(folders)
-    for name in folders:
-        if ":" in name or any(ord(char) < 0x20 or ord(char) == 0x7F for char in name):
-            raise GateError("{}: {!r} holds ':' or a control character".format(where, name))
-    for name in files:
+    dirs = set()
+    for name in list(files) + list(folders):
         parts = name.split("/")
         for part in parts:
-            if ":" in part or any(ord(char) < 0x20 or ord(char) == 0x7F for char in part):
-                raise GateError("{}: {!r} holds ':' or a control character".format(where, name))
+            _check_part(part, name, where)
         for index in range(1, len(parts)):
             dirs.add("/".join(parts[:index]))
+    dirs.update(folders)
     clash = sorted(set(files) & dirs)
     if clash:
         raise GateError("{}: {!r} is both a file and a folder".format(where, clash[0]))
@@ -312,37 +346,148 @@ def read_zip(zip_path, expected_sha256):
     return body
 
 
-def _check_zip_bytes(body, infos):
-    """Refuse prepended, interleaved, concatenated or trailing data and a zip comment.
+# Extra fields a plain file may carry: the Info-ZIP extended timestamp (0x5455)
+# and Unix UID/GID (0x7875) fields that zip tools write for plain files. Python's
+# zipfile writes none. Every other id is refused, among them the Info-ZIP
+# Unicode Path (0x7075) and Unicode Comment (0x6375) fields, which give a name
+# that some extractors use and others ignore, and zip64 (0x0001), which a zip
+# under MAX_ZIP_BYTES never needs.
+ALLOWED_EXTRA_IDS = frozenset({0x5455, 0x7875})
+# Flag bits a plain member may carry: the deflate option bits (1 and 2) and
+# the UTF-8 name bit (11). Encryption (0), a data descriptor (3), patched data
+# (5), strong encryption (6) and every reserved bit are refused.
+ALLOWED_FLAGS = 0x0002 | 0x0004 | 0x0800
+LOCAL_HEADER = struct.Struct("<4sHHHHHIIIHH")
+CENTRAL_HEADER = struct.Struct("<4sHHHHHHIIIHHHHHII")
+END_RECORD = struct.Struct("<4sHHHHIIH")
 
-    Every byte must belong to one local record, in order from offset 0, then
-    the central directory, then one end record with no comment. A streaming
-    extractor then sees the same members as the central directory lists.
+
+def _extra_ids(extra, where):
+    """Return the ids of an extra block, refusing a malformed one."""
+    ids, offset = [], 0
+    while offset < len(extra):
+        if offset + 4 > len(extra):
+            raise GateError("{}: a malformed extra field".format(where))
+        ident, size = struct.unpack("<HH", extra[offset:offset + 4])
+        offset += 4 + size
+        if offset > len(extra):
+            raise GateError("{}: a malformed extra field".format(where))
+        ids.append(ident)
+    return ids
+
+
+def _check_extra(block, where, which):
+    for ident in _extra_ids(block, "{} ({} header)".format(where, which)):
+        if ident == 0x0001:
+            raise GateError("{} uses zip64 (extra field 0x0001 in its {} header), which a zip "
+                            "under {} bytes never needs".format(where, which, MAX_ZIP_BYTES))
+        if ident not in ALLOWED_EXTRA_IDS:
+            raise GateError("{} carries the extra field {:#06x} in its {} header; only {} are "
+                            "accepted".format(where, ident, which, ", ".join(
+                                "{:#06x}".format(i) for i in sorted(ALLOWED_EXTRA_IDS))))
+
+
+def _check_zip_bytes(body, infos):
+    """Accept only a plain, simple zip; refuse everything else with a named error.
+
+    Every byte belongs to one local record, in order from offset 0 with no gap
+    or overlap, then the central directory, its records in the same order,
+    then one end record with no comment: no prepended, interleaved,
+    concatenated or trailing data. Each member's local header equals its
+    central record (version, flags, method, time, sizes, CRC and name bytes),
+    so a streaming extractor sees the same members as the central directory
+    lists. No member is encrypted, has a data descriptor, uses zip64, has a
+    comment, a method other than stored or deflated, or an extra field other
+    than ALLOWED_EXTRA_IDS. A name that is not ASCII carries the UTF-8 flag.
     """
     if not body.startswith(b"PK\x03\x04"):
-        raise GateError("the zip does not start with a local file header (prepended data)")
-    if len(body) < 22 or body[-22:-18] != b"PK\x05\x06":
+        raise GateError("the zip does not start with a local file header (data before the "
+                        "first member)")
+    if len(body) < END_RECORD.size:
+        raise GateError("the zip has no end record")
+    (signature, disk, cd_disk, count_here, count, cd_size, cd_offset,
+     comment_length) = END_RECORD.unpack(body[-END_RECORD.size:])
+    if signature != b"PK\x05\x06" or comment_length:
         raise GateError("the zip does not end with an end record and no comment (trailing "
-                        "data, a comment or zip64)")
-    disk, cd_disk, count_here, count, cd_size, cd_offset = struct.unpack(
-        "<HHHHII", body[-18:-2])
-    if disk or cd_disk or count_here != count or count != len(infos):
-        raise GateError("the zip's end record is not a single-part archive of its members")
-    if cd_offset + cd_size != len(body) - 22:
-        raise GateError("the zip holds data between its central directory and its end record")
+                        "data after the end record, or a zip comment)")
+    if (disk or cd_disk or count_here != count or count != len(infos)
+            or 0xFFFF in (count_here, count) or 0xFFFFFFFF in (cd_size, cd_offset)):
+        raise GateError("the zip's end record is not a single-part archive of its members "
+                        "(or it is zip64)")
+    if cd_offset + cd_size != len(body) - END_RECORD.size:
+        raise GateError("the zip holds data between its central directory and its end record "
+                        "(or a zip64 end record)")
+    # The central directory, read here rather than through zipfile.
+    centrals, offset = [], cd_offset
+    for _ in range(count):
+        record = body[offset:offset + CENTRAL_HEADER.size]
+        if len(record) < CENTRAL_HEADER.size or record[:4] != b"PK\x01\x02":
+            raise GateError("the zip's central directory is not a list of its members")
+        fields = CENTRAL_HEADER.unpack(record)
+        name_length, extra_length, comment_length = fields[10:13]
+        start = offset + CENTRAL_HEADER.size
+        centrals.append((fields, body[start:start + name_length],
+                         body[start + name_length:start + name_length + extra_length]))
+        if comment_length:
+            raise GateError("zip member {!r} has a comment".format(
+                body[start:start + name_length]))
+        offset = start + name_length + extra_length
+    if offset != cd_offset + cd_size:
+        raise GateError("the zip's central directory holds data that belongs to no member")
     expected = 0
-    for info in sorted(infos, key=lambda item: item.header_offset):
-        if info.header_offset != expected:
-            raise GateError("the zip holds data before or between its members (at {}, member "
-                            "{!r} at {})".format(expected, info.filename, info.header_offset))
-        local = body[expected:expected + 30]
-        if len(local) < 30 or local[:4] != b"PK\x03\x04":
-            raise GateError("zip member {!r} has no local header".format(info.filename))
-        name_length, extra_length = struct.unpack("<HH", local[26:30])
-        end = expected + 30 + name_length + extra_length + info.compress_size
-        if info.flag_bits & 0x08:
-            end += 16 if body[end:end + 4] == b"PK\x07\x08" else 12
-        expected = end
+    # zipfile lists the members in central directory order.
+    for (fields, raw_name, central_extra), info in zip(centrals, infos):
+        (_, _, version, flags, method, mtime, mdate, crc, compress_size, file_size,
+         _, _, _, member_disk, _, _, header_offset) = fields
+        where = "zip member {!r}".format(raw_name.decode("utf-8", "replace"))
+        if header_offset != expected:
+            raise GateError("{}: the zip holds data before, between or overlapping its members "
+                            "(member at {}, expected {})".format(where, header_offset, expected))
+        if member_disk or info.header_offset != header_offset:
+            raise GateError("{}: not one of the members zipfile reads".format(where))
+        if flags & 0x0001:
+            raise GateError("{} is encrypted".format(where))
+        if flags & 0x0008:
+            raise GateError("{} has a data descriptor".format(where))
+        if flags & ~ALLOWED_FLAGS:
+            raise GateError("{} has the flags {:#06x}; a plain member has none but the UTF-8 "
+                            "and deflate option bits".format(where, flags))
+        if method not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise GateError("{} uses the compression method {}; only stored and deflated "
+                            "are accepted".format(where, method))
+        if 0xFFFFFFFF in (compress_size, file_size, header_offset):
+            raise GateError("{} uses zip64, which a zip under {} bytes never needs".format(
+                where, MAX_ZIP_BYTES))
+        _check_extra(central_extra, where, "central")
+        try:
+            name = raw_name.decode("utf-8" if flags & 0x0800 else "ascii")
+        except UnicodeDecodeError:
+            raise GateError("{}: the name is not ASCII and not flagged UTF-8, or not valid "
+                            "UTF-8".format(where)) from None
+        if name != info.filename or info.orig_filename != info.filename:
+            raise GateError("{}: the name zipfile reads, {!r}, is not the name in the header "
+                            "(a Unicode Path extra field or a name it rewrites)".format(
+                                where, info.filename))
+        local = body[expected:expected + LOCAL_HEADER.size]
+        if len(local) < LOCAL_HEADER.size or local[:4] != b"PK\x03\x04":
+            raise GateError("{} has no local header".format(where))
+        local_fields = LOCAL_HEADER.unpack(local)
+        local_name_length, local_extra_length = local_fields[9:11]
+        start = expected + LOCAL_HEADER.size
+        local_name = body[start:start + local_name_length]
+        local_extra = body[start + local_name_length:
+                           start + local_name_length + local_extra_length]
+        _check_extra(local_extra, where, "local")
+        if 0xFFFFFFFF in local_fields[7:9]:
+            raise GateError("{} uses zip64 in its local header, which a zip under {} bytes "
+                            "never needs".format(where, MAX_ZIP_BYTES))
+        if (local_fields[1:9] != (version, flags, method, mtime, mdate, crc, compress_size,
+                                  file_size) or local_name != raw_name):
+            raise GateError("{}: the local header (name, flags, method, time, sizes or CRC) "
+                            "is not the central directory's record".format(where))
+        expected = start + local_name_length + local_extra_length + compress_size
+        if expected > cd_offset:
+            raise GateError("{}: its data overlaps the central directory".format(where))
     if expected != cd_offset:
         raise GateError("the zip holds data between its last member and its central "
                         "directory")
@@ -377,9 +522,14 @@ def zip_files(zip_path, expected_sha256, path, layout="auto", body=None):
             raise GateError("zip member {!r} carries no Unix mode, so its executable bit "
                             "cannot be compared".format(name))
         if is_dir:
-            if not stat.S_ISDIR(mode) or info.file_size or info.compress_size > 2:
+            if (not stat.S_ISDIR(mode) or info.file_size or info.compress_size or info.CRC
+                    or info.compress_type != zipfile.ZIP_STORED):
                 raise GateError("zip member {!r} is named as a folder but is not an empty "
                                 "folder".format(name))
+            if (mode & 0o500) != 0o500 or mode & 0o7002:
+                raise GateError("zip member {!r} has the folder mode {:o}: a folder must be "
+                                "readable and searchable by its owner, with no setuid, setgid, "
+                                "sticky or world-write bit".format(name, mode))
             entries.append((name[:-1], info, None))
             continue
         if not stat.S_ISREG(mode):
@@ -408,6 +558,8 @@ def zip_files(zip_path, expected_sha256, path, layout="auto", body=None):
                     info.filename, top))
             name = name[len(top) + 1:]
         if executable is None:
+            if name in stripped_dirs:
+                raise GateError("zip member {!r} is repeated".format(info.filename))
             stripped_dirs.append(name)
             continue
         if name in files:
@@ -419,6 +571,13 @@ def zip_files(zip_path, expected_sha256, path, layout="auto", body=None):
                 info.filename, type(error).__name__, error)) from None
         files[name] = (executable, hashlib.sha256(data).hexdigest())
     _check_names(files, "the zip", stripped_dirs)
+    # Git holds no empty folder, so a folder member must be an ancestor of a file.
+    ancestors = {"/".join(name.split("/")[:index]) for name in files
+                 for index in range(1, name.count("/") + 1)}
+    lonely = sorted(set(stripped_dirs) - ancestors)
+    if lonely:
+        raise GateError("zip folder member {!r} holds no file; a commit cannot hold an empty "
+                        "folder".format(lonely[0]))
     return files, layout
 
 
@@ -468,24 +627,24 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Prove that a marketplace entry's pinned folder equals its release zip.",
         allow_abbrev=False)
-    parser.add_argument("--marketplace", metavar="FILE", default=str(DEFAULT_MARKETPLACE))
+    parser.add_argument("--marketplace", metavar="FILE")
     parser.add_argument("--entry", metavar="NAME")
     parser.add_argument("--checkout", metavar="DIR",
                         help="a clone of the entry's url, checked out at the entry's sha")
     parser.add_argument("--zip", metavar="FILE", help="the published release zip")
     parser.add_argument("--zip-sha256", metavar="HEX", help="the zip's published sha256")
-    parser.add_argument("--zip-layout", choices=LAYOUTS, default="auto")
+    parser.add_argument("--zip-layout", choices=LAYOUTS)
     parser.add_argument("--self-test", action="store_true", help="test the gate itself")
     args = parser.parse_args(argv)
     given = (args.entry, args.checkout, args.zip, args.zip_sha256)
     if args.self_test:
-        if any(given):
+        if any(given) or args.marketplace is not None or args.zip_layout is not None:
             parser.error("--self-test takes no other argument")
         return self_test()
     if not all(given):
         parser.error("--entry, --checkout, --zip and --zip-sha256 are required")
-    return verify(args.marketplace, args.entry, args.checkout, args.zip, args.zip_sha256,
-                  args.zip_layout)
+    return verify(args.marketplace or str(DEFAULT_MARKETPLACE), args.entry, args.checkout,
+                  args.zip, args.zip_sha256, args.zip_layout or "auto")
 
 
 # --------------------------------------------------------------------------
@@ -545,6 +704,44 @@ def _zip_with(path, members, base=None):
 def _digest_of(path, body):
     Path(path).write_bytes(body)
     return hashlib.sha256(body).hexdigest()
+
+
+def _records(body):
+    """Return [(local offset, central offset, name)] of a zip, in central order."""
+    cd_offset = struct.unpack("<I", body[-6:-2])[0]
+    count = struct.unpack("<H", body[-12:-10])[0]
+    found, offset = [], cd_offset
+    for _ in range(count):
+        fields = CENTRAL_HEADER.unpack(body[offset:offset + CENTRAL_HEADER.size])
+        start = offset + CENTRAL_HEADER.size
+        found.append((fields[16], offset, body[start:start + fields[10]]))
+        offset = start + sum(fields[10:13])
+    return found
+
+
+def _patch(body, name, local=(), central=()):
+    """Patch the member NAME: LOCAL and CENTRAL hold (offset in the header, bytes) pairs."""
+    body = bytearray(body)
+    for local_offset, central_offset, raw in _records(bytes(body)):
+        if raw == name.encode("utf-8"):
+            for at, data in local:
+                body[local_offset + at:local_offset + at + len(data)] = data
+            for at, data in central:
+                body[central_offset + at:central_offset + at + len(data)] = data
+    return bytes(body)
+
+
+def _insert(body, at, junk):
+    """Insert JUNK at offset AT, moving every later member's offset and the central directory."""
+    body = bytearray(body[:at] + junk + body[at:])
+    for local_offset, central_offset, _ in _records(bytes(body[:at]) + bytes(body[at + len(
+            junk):])):
+        central_offset += len(junk) if central_offset >= at else 0
+        if local_offset >= at:
+            struct.pack_into("<I", body, central_offset + 42, local_offset + len(junk))
+    struct.pack_into("<I", body, len(body) - 6,
+                     struct.unpack("<I", body[-6:-2])[0] + len(junk))
+    return bytes(body)
 
 
 def self_test():
@@ -713,7 +910,7 @@ def self_test():
                      [("evil/", b"", 0o40755)], "top-folder"),
                     ("a folder member with extra slashes", "empty, '.' or '..' part",
                      [("plugin///", b"", 0o40755)], "auto"),
-                    ("a folder member with ':'", "':' or a control character",
+                    ("a folder member with ':'", "that Windows refuses",
                      [("plugin/C:/", b"", 0o40755)], "auto"),
                     ("two folder members equal but for case", "same name",
                      [("plugin/D/", b"", 0o40755), ("plugin/d/", b"", 0o40755)], "auto"))):
@@ -728,8 +925,32 @@ def self_test():
                       ("plugin/e\u0301.md", b"x", 0o100644)]),
                     ("a file that is also a folder", "both a file and a folder",
                      [("plugin/notes.txt/inner", b"x", 0o100644)]),
-                    ("a member with ':'", "':' or a control character",
-                     [("plugin/C:x", b"x", 0o100644)]))):
+                    ("a member with ':'", "that Windows refuses",
+                     [("plugin/C:x", b"x", 0o100644)]),
+                    ("a member with '?'", "that Windows refuses",
+                     [("plugin/a?b.md", b"x", 0o100644)]),
+                    ("a member with a control character", "a control character",
+                     [("plugin/a\x01b.md", b"x", 0o100644)]),
+                    ("a reserved Windows name", "reserved Windows device name",
+                     [("plugin/CON.txt", b"x", 0o100644)]),
+                    ("a reserved Windows name in a folder", "reserved Windows device name",
+                     [("plugin/lpt1/x.md", b"x", 0o100644)]),
+                    ("a name ending in a dot", "ends in a dot or a space",
+                     [("plugin/x.", b"x", 0o100644)]),
+                    ("a name ending in a space", "ends in a dot or a space",
+                     [("plugin/x /y.md", b"x", 0o100644)]),
+                    ("a file whose folder collides with an ancestor by case", "same name",
+                     [("plugin/SKILLS/two.md", b"x", 0o100644)]),
+                    ("a folder member under a file", "both a file and a folder",
+                     [("plugin/notes.txt/sub/", b"", 0o40755)]),
+                    ("a folder member colliding by case with an ancestor", "same name",
+                     [("plugin/BIN/sub/", b"", 0o40755)]),
+                    ("a folder member that holds no file", "holds no file",
+                     [("plugin/emptydir/", b"", 0o40755)]),
+                    ("a folder member with the mode 40000", "folder mode",
+                     [("plugin/bin/", b"", 0o40000)]),
+                    ("a folder member with a world-write bit", "folder mode",
+                     [("plugin/bin/", b"", 0o40777)]))):
                 path = scratch / "name-{}.zip".format(number)
                 fails("a zip with " + name, fragment, path,
                       _zip_with(path, members, _CHECKED_OUT))
@@ -753,7 +974,8 @@ def self_test():
             evil = scratch / "evil.zip"
             _zip_with(evil, [("../pwn.sh", b"x", 0o100755)])
             for number, (name, fragment, body) in enumerate((
-                    ("a zip with prepended data", "prepended data", b"MZjunk" + clean_body),
+                    ("a zip with prepended data", "data before the first member",
+                     b"MZjunk" + clean_body),
                     ("a zip after another zip", "the zip holds data",
                      evil.read_bytes() + clean_body),
                     ("a zip with trailing data", "end record", clean_body + b"\0" * 4),
@@ -761,6 +983,97 @@ def self_test():
                      clean_body[:-2] + b"\x02\x00hi"))):
                 path = scratch / "joined-{}.zip".format(number)
                 fails(name, fragment, path, _digest_of(path, body))
+            # A plain, simple zip only: one refusal each (dispatcher's fail-closed design).
+            plain = scratch / "plain.zip"
+            _zip_with(plain, [("plugin/extra/", b"", 0o40755),
+                              ("plugin/extra/a.md", b"x", 0o100644)], _CHECKED_OUT)
+            plain_body = plain.read_bytes()
+            second = _records(plain_body)[1][0]
+
+            def extra_zip(ident):
+                info = zipfile.ZipInfo("plugin/extra.md")
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                payload = b"\x01" + struct.pack("<I", zipfile.crc32(b"plugin/extra.md")) \
+                    + b"plugin/other.md"
+                info.extra = struct.pack("<HH", ident, len(payload)) + payload
+                return info
+
+            def zip_of(info, data=b"x", **keywords):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as archive:
+                    for name, content in sorted(_CHECKED_OUT.items()):
+                        member = zipfile.ZipInfo("plugin/" + name)
+                        member.create_system = 3
+                        member.external_attr = (0o100755 if name in _EXECUTABLE
+                                                else 0o100644) << 16
+                        archive.writestr(member, content)
+                    if keywords.get("zip64"):
+                        with archive.open(info, "w", force_zip64=True) as handle:
+                            handle.write(data)
+                    else:
+                        archive.writestr(info, data, **keywords)
+                return stream.getvalue()
+
+            commented = zipfile.ZipInfo("plugin/extra.md")
+            commented.create_system = 3
+            commented.external_attr = 0o100644 << 16
+            commented.comment = b"hi"
+            accented = zipfile.ZipInfo("plugin/é.md")
+            accented.create_system = 3
+            accented.external_attr = 0o100644 << 16
+            accented_body = zip_of(accented)
+            plain64 = zipfile.ZipInfo("plugin/extra.md")
+            plain64.create_system = 3
+            plain64.external_attr = 0o100644 << 16
+            bzipped = zipfile.ZipInfo("plugin/extra.md")
+            bzipped.create_system = 3
+            bzipped.external_attr = 0o100644 << 16
+            bzipped.compress_type = zipfile.ZIP_BZIP2
+            cases = [
+                ("a plain zip with a folder member", None, plain_body),
+                ("a Unicode Path extra field (0x7075)", "extra field 0x7075",
+                 zip_of(extra_zip(0x7075))),
+                ("an unknown extra field id", "extra field 0xcafe", zip_of(extra_zip(0xCAFE))),
+                ("a malformed extra field", "extra field", _patch(
+                    zip_of(extra_zip(0xCAFE)), "plugin/extra.md", local=((47, b"\x30\x00"),),
+                    central=((63, b"\x30\x00"),))),
+                ("a folder member whose local name differs", "local header", _patch(
+                    plain_body, "plugin/extra/", local=((30, b"plugin/ev!a/"),))),
+                ("a local header with other flags", "local header", _patch(
+                    plain_body, "plugin/extra/a.md", local=((6, b"\x00\x08"),))),
+                ("a local header with another CRC", "local header", _patch(
+                    plain_body, "plugin/extra/a.md", local=((14, b"\0\0\0\0"),))),
+                ("a local header with another size", "local header", _patch(
+                    plain_body, "plugin/extra/a.md", local=((22, b"\x02\0\0\0"),))),
+                ("a data descriptor", "data descriptor", _patch(
+                    plain_body, "plugin/extra/a.md", local=((6, b"\x08"),),
+                    central=((8, b"\x08"),))),
+                ("an unknown flag bit", "has the flags", _patch(
+                    plain_body, "plugin/extra/a.md", local=((6, b"\x20"),),
+                    central=((8, b"\x20"),))),
+                ("a non-ASCII name without the UTF-8 flag", "not flagged UTF-8", _patch(
+                    accented_body, "plugin/é.md", local=((7, b"\x00"),),
+                    central=((9, b"\x00"),))),
+                ("a member comment", "has a comment", zip_of(commented)),
+                ("zip64", "zip64", zip_of(plain64, zip64=True)),
+                ("a gap between members", "before, between or overlapping",
+                 _insert(plain_body, second, b"\0" * 8)),
+                ("overlapping members", "before, between or overlapping", _patch(
+                    plain_body, "plugin/extra/", central=((42, b"\0\0\0\0"),))),
+            ]
+            cases.append(("a method other than stored or deflated", "compression method",
+                          zip_of(bzipped)))
+            for number, (name, fragment, body) in enumerate(cases):
+                path = scratch / "plain-{}.zip".format(number)
+                digest = _digest_of(path, body)
+                if fragment is None:
+                    got, text = run(path, digest)
+                    record("refuses nothing else: " + name, got == 1
+                           and "only in the zip: extra/a.md" in text
+                           and "problem: zip" not in text, text)
+                else:
+                    fails("a zip with " + name, fragment, path, digest)
             # The digest is checked before anything else.
             got, text = run(top_zip, "0" * 64, repo=scratch / "absent", entry="none")
             record("the zip digest is checked first", got == 1 and "not the expected" in text
@@ -834,6 +1147,16 @@ def self_test():
                 except SystemExit as stop:
                     got = stop.code
             record("command line refuses missing arguments", got == 2, out.getvalue())
+            for extra in (["--zip-layout", "root"], ["--marketplace", str(market)]):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    try:
+                        main(["--self-test"] + extra)
+                        got = "no exit"
+                    except SystemExit as stop:
+                        got = stop.code
+                record("command line refuses --self-test with " + extra[0], got == 2,
+                       out.getvalue())
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 got = main(["--marketplace", str(market), "--entry", "alpha", "--checkout",

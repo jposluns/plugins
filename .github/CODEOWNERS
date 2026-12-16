@@ -1,16 +1,20 @@
-# The owner is the code owner of the check, the checker, this file and the
-# three files an entry-only pull request changes. This file alone does not
+# The owner is the code owner of every file: the check, the checker, this
+# file, the three files an entry-only pull request changes and any file added
+# later. This file alone does not
 # make the owner's review a condition of a merge. The review is required only
 # when the branch protection of main has "Require review from Code Owners"
 # turned on (see the README); without that setting GitHub only asks the owner
 # for a review.
 # Entry-only pull requests change only .claude-plugin/marketplace.json, the
 # checksums table in README.md and SHA256SUMS. The marketplace-check job
-# judges their form, and it fails when an entry's "sha" differs from main's
-# (a new pin) or README.md differs from main's README.md outside the
-# checksums table. A pinned commit is a release only when the owner says so,
-# so the owner owns all three files.
+# judges their form and fails closed: compared with main, only an unchanged
+# entry passes. A new entry, a removed or renamed entry, any change to an
+# entry (its source, url, path, sha, ref or description) and a README.md that
+# differs from main's outside the checksums table fail the job as needing the
+# owner's review. A pinned commit is a release only when the owner says so,
+# so the owner owns all three files, and every other file too.
 
+*                                @jposluns
 /.github/                        @jposluns
 /tools/                          @jposluns
 /.github/CODEOWNERS              @jposluns

@@ -14,9 +14,13 @@ Release zip and its published sha256:
 ## Entry-only checklist
 
 The `marketplace-check` job checks the form of each line below. It cannot
-check that the commit is a release or that its folder equals the release zip;
-the owner checks that, and every new or changed `sha` fails the job until the
-owner reviews it.
+check that the commit is a release or that its folder equals the release zip,
+so it fails closed: compared with `main`, only an unchanged entry passes. A new
+entry, a removed or renamed entry, and any change to an entry (its `source`,
+`url`, `path`, `sha`, `ref` or `description`) fails the job as needing the
+owner's review. The owner's approval does not turn the job green: the owner
+reviews the change and merges it past the failed check (see "What is checked"
+in the README).
 
 - [ ] Only `.claude-plugin/marketplace.json`, the checksums table in
       `README.md` and `SHA256SUMS` changed. The table and the `SHA256SUMS` line

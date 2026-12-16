@@ -72,12 +72,14 @@ What it checks:
      when another entry of the same list belongs to that project through
      ENTRY_PROJECTS, so two entries never take the same project's repository.
  12. With --base FILE, the file is compared with the base branch's file.
-     Every entry name of the base file is still in the file, so an entry is
-     not removed or renamed. For an entry that is a git-subdir entry in the
-     base file too, "url" equals the base entry's url: an entry stays on its
-     repository, and "sha" equals the base entry's sha: a new pin needs the
-     owner's review, like a change outside plugins, because this checker
-     cannot tell that a commit is a release whose folder passed the gate.
+     It fails closed: only an unchanged entry passes. Every entry of the
+     file is in the base file and equal to the base entry as a JSON value,
+     and every entry of the base file is still in the file. A new entry, a
+     removed or renamed entry, and any change to an entry (its source type,
+     url, path, sha or ref, or its description) is a problem that needs the
+     owner's review, because this checker cannot tell that a commit is a
+     release whose folder passed the gate. This includes the move from the
+     archive entries of before the owner ruling to git-subdir entries.
      Every top-level field other than plugins equals the base file's field,
      and so does every field of owner and of metadata.
 
@@ -140,11 +142,10 @@ BASE_REMOVED_PROBLEM = ("base: the entry {!r} of the base branch is not in the f
                         "is not removed or renamed without the owner's review")
 BASE_FIELD_PROBLEM = ('base: the field "{}" is not the same as in the base branch\'s file; a '
                       'change outside "plugins" needs the owner\'s review')
-BASE_REPO_PROBLEM = ('"url" {} is not the repository of this entry on the base branch, {}; '
-                     'an entry stays on its repository')
-BASE_SHA_PROBLEM = ('base: "sha" {} is not the commit of this entry on the base branch, {}; a '
-                    'new pin needs the owner\'s review (a release commit whose folder passed '
-                    'tools/verify_plugin_folder.py)')
+BASE_NEW_PROBLEM = ("base: the entry {!r} is not in the base branch's file; a new entry "
+                    "needs the owner's review")
+BASE_CHANGED_PROBLEM = ("base: the entry {!r} differs from the base branch's entry ({}); any "
+                        "change to an entry needs the owner's review")
 NULL_COMMIT = "0" * 40
 
 CATALOGUE_NAME = ".claude-plugin/marketplace.json"
@@ -298,19 +299,6 @@ def _check_source(source, label, problems, name=None, base=None):
         ref_problem = check_ref(source["ref"])
         if ref_problem:
             problems.append("{}: {}".format(label, ref_problem))
-    base_source = base.get("source") if isinstance(base, dict) else None
-    if (repo is not None and isinstance(base_source, dict)
-            and base_source.get("source") == PINNED_SOURCE
-            and base_source.get("url") != source.get("url")):
-        problems.append("{}: {}".format(label, BASE_REPO_PROBLEM.format(
-            source.get("url"), base_source.get("url"))))
-    # Rule 12: a new pin, like a change outside "plugins", needs the owner. A
-    # base entry that is not git-subdir (the archive entries of before the
-    # move) has no commit to compare, so the move itself is the owner's merge.
-    if (isinstance(base_source, dict) and base_source.get("source") == PINNED_SOURCE
-            and base_source.get("sha") != sha):
-        problems.append("{}: {}".format(label, BASE_SHA_PROBLEM.format(
-            sha, base_source.get("sha"))))
 
 
 def _base_entries(base_raw):
@@ -329,6 +317,22 @@ def _base_entries(base_raw):
 
 
 _ABSENT = object()
+
+
+def _entry_changes(entry, base_entry):
+    """Name what differs between an entry and its base entry, source fields one by one."""
+    names = []
+    for key in sorted(set(entry) | set(base_entry), key=str):
+        value, base_value = entry.get(key, _ABSENT), base_entry.get(key, _ABSENT)
+        if value == base_value:
+            continue
+        if key == "source" and isinstance(value, dict) and isinstance(base_value, dict):
+            names.extend("source." + str(name) for name in sorted(set(value) | set(base_value),
+                                                                   key=str)
+                         if value.get(name, _ABSENT) != base_value.get(name, _ABSENT))
+        else:
+            names.append(str(key))
+    return names or ["the entry"]
 
 
 def _changed_fields(document, base_document):
@@ -408,11 +412,11 @@ def check_marketplace(raw, base_raw=None):
     if not plugins:
         notes.append('"plugins" is empty')
 
-    base_entries = {}
+    base_entries, base_failed = {}, False
     if base_raw is not None:
         base_document, base_entries, problem = _base_entries(base_raw)
         if problem:
-            base_entries = {}
+            base_entries, base_failed = {}, True
             problems.append(problem)
         else:
             problems.extend(BASE_FIELD_PROBLEM.format(name)
@@ -455,7 +459,15 @@ def check_marketplace(raw, base_raw=None):
         if "source" not in entry:
             problems.append('{}: missing required field "source"'.format(label))
         else:
-            _check_source(entry["source"], label, problems, tied, base_entries.get(tied))
+            _check_source(entry["source"], label, problems, tied)
+        # Rule 12: fail closed. Only an entry equal to the base branch's entry
+        # passes; a new entry or any change needs the owner's review.
+        if base_raw is not None and not base_failed and tied is not None:
+            if tied not in base_entries:
+                problems.append("{}: {}".format(label, BASE_NEW_PROBLEM.format(tied)))
+            elif entry != base_entries[tied]:
+                problems.append("{}: {}".format(label, BASE_CHANGED_PROBLEM.format(
+                    tied, ", ".join(_entry_changes(entry, base_entries[tied])))))
     problems.extend(BASE_REMOVED_PROBLEM.format(name) for name in base_entries
                     if name not in seen)
     return problems, notes, len(plugins)
@@ -632,9 +644,9 @@ def main(argv=None):
     parser.add_argument("path", nargs="?",
                         help="marketplace.json to check (default: the one in this repository)")
     parser.add_argument("--base", metavar="FILE",
-                        help="the base branch's marketplace.json: refuse a removed or renamed "
-                             "entry, another repository for an entry and a changed field "
-                             "outside plugins (rule 12)")
+                        help="the base branch's marketplace.json: refuse a new, removed, "
+                             "renamed or changed entry and a changed field outside plugins; "
+                             "only an unchanged entry passes (rule 12)")
     parser.add_argument("--readme", metavar="FILE",
                         help="check the checksums block of this README against the file")
     parser.add_argument("--readme-base", metavar="FILE",
@@ -817,15 +829,33 @@ def self_test():
     base = _doc(_entry("alpha"), _entry("beta"))
     clean("the same commits as the base", _doc(_entry("alpha"), _entry("beta")), base)
     refused("a new commit against the base (needs the owner)",
-            _doc(_entry("alpha", sha=_COMMIT_B), _entry("beta")), 'base: "sha" ' + _COMMIT_B,
-            base)
-    clean("a new entry against the base", _doc(_entry("alpha"), _entry("beta"),
-                                                _entry("gamma")), base)
+            _doc(_entry("alpha", sha=_COMMIT_B), _entry("beta")), "(source.sha)", base)
+    refused("a new entry against the base (needs the owner)",
+            _doc(_entry("alpha"), _entry("beta"), _entry("gamma")),
+            "'gamma' is not in the base branch's file", base)
+    refused("a changed path against the base (needs the owner)",
+            _doc(_entry("alpha", path="plugin/other"), _entry("beta")), "(source.path)", base)
+    with_ref = _entry("alpha")
+    with_ref["source"]["ref"] = "v1.0.0"
+    refused("an added ref against the base (needs the owner)",
+            _doc(with_ref, _entry("beta")), "(source.ref)", base)
+    refused("a removed ref against the base (needs the owner)",
+            _doc(_entry("alpha"), _entry("beta")), "(source.ref)",
+            _doc(with_ref, _entry("beta")))
+    other_ref = _entry("alpha")
+    other_ref["source"]["ref"] = "v1.0.1"
+    refused("a changed ref against the base (needs the owner)",
+            _doc(other_ref, _entry("beta")), "(source.ref)", _doc(with_ref, _entry("beta")))
+    described = _entry("alpha")
+    described["description"] = "Other."
+    refused("a changed entry description against the base (needs the owner)",
+            _doc(described, _entry("beta")), "(description)", base)
     archive_base = _doc(dict(_entry("alpha"), source={
         "source": "archive", "url": "https://posluns.dev/alpha-plugin-1.0.0.zip",
         "sha256": "0" * 64}))
-    clean("the move from an archive base entry to git-subdir", _doc(_entry("alpha")),
-          archive_base)
+    refused("the move from an archive base entry to git-subdir (needs the owner)",
+            _doc(_entry("alpha")), "any change to an entry needs the owner's review",
+            archive_base)
     refused("a removed entry", _doc(_entry("alpha")), "'beta' of the base branch", base)
     document = _doc(_entry("alpha"), _entry("beta"))
     document["description"] = "Other."
@@ -833,7 +863,7 @@ def self_test():
     moved = _entry("alpha")
     moved["source"]["url"] = "https://github.com/jposluns/alpha2.git"
     refused("another repository for an entry", _doc(moved, _entry("beta")),
-            "an entry stays on its repository", dict(base))
+            "(source.url)", dict(base))
     refused("a base file that cannot be compared", _doc(), "base: the base branch",
             {"plugins": "x"})
 

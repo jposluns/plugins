@@ -106,10 +106,10 @@ jobs:
       # .claude-plugin/marketplace.json are the base branch's own files, from
       # the work tree. The checker refuses every source other than a
       # git-subdir folder of a jposluns GitHub repository pinned to a full
-      # commit. With --base it refuses a removed or renamed entry, another
-      # repository for an entry, a new "sha" for an entry (a new pin needs the
-      # owner's review) and a changed field outside plugins. The
-      # checker uses no network; the folder-equals-zip release gate
+      # commit. With --base it fails closed: only an entry equal to main's
+      # passes, and a new, removed, renamed or changed entry (source, url,
+      # path, sha, ref or description) and a changed field outside plugins
+      # each need the owner's review. The checker uses no network; the folder-equals-zip release gate
       # (tools/verify_plugin_folder.py) needs a clone and the zip, so the
       # release owner runs it before opening the pull request.
       - name: Check the pull request's marketplace.json, README.md and SHA256SUMS
@@ -124,7 +124,10 @@ jobs:
       # and with it the checksums table in README.md and the line of SHA256SUMS,
       # which the step above has compared with the list. A change to any other
       # file needs the owner's review (see .github/CODEOWNERS and the README).
+      # It runs even when the step above fails (a pin change always fails it),
+      # so that the owner sees which files the pull request changes.
       - name: Entry-only check
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -u

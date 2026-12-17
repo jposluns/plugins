@@ -3,33 +3,46 @@
   "owner": {
     "name": "Jeff Posluns"
   },
-  "description": "Plugins for the jposluns projects. Each entry is the project's release zip, pinned by SHA-256.",
+  "description": "Plugins for the jposluns projects. Each entry is a folder of the project's GitHub repository, pinned to a full release commit.",
   "plugins": [
     {
       "name": "secureconfig",
       "description": "SecureConfig: vendor-sourced guides for setting the services, tools and platforms AI-assisted projects run to the most appropriate secure settings, including but not limited to network exposure, TLS, logins and MFA, secrets, limits, audit logging and outbound controls, each line traced to a vendor page.",
       "source": {
-        "source": "archive",
-        "url": "https://secureconfig.ai/downloads/secureconfig-plugin-1.1.2.zip",
-        "sha256": "1ddd6b1bb61302205fa169613b5df2a439493be3036ca4efc3a9c211d1407083"
+        "source": "git-subdir",
+        "url": "https://github.com/jposluns/secureconfig.git",
+        "path": "plugin",
+        "sha": "1dbaa49ecca11cf4103a564b11a7833b29912b3b"
       }
     },
     {
       "name": "auditthis",
       "description": "The AuditThis method: plan, run, or scope an evidence-based assessment of anything a person wants to audit, against openly published security, governance, privacy, and quality references.",
       "source": {
-        "source": "archive",
-        "url": "https://auditthis.ai/downloads/auditthis-plugin-2.25.0.zip",
-        "sha256": "12f861fb9bdc9600d8c445fe4bc0bbb6f3978fbd0ceef5da5135f87ecf1afb0f"
+        "source": "git-subdir",
+        "url": "https://github.com/jposluns/auditthis.git",
+        "path": "plugin/auditthis",
+        "sha": "bb50c084062e27c7050d69ea6e7f387d1a24a16d"
       }
     },
     {
       "name": "cleanlanguage",
       "description": "Draft, rewrite, proofread, adapt, and audit prose to the Clean Language editorial standard.",
       "source": {
-        "source": "archive",
-        "url": "https://cleanlanguage.ai/downloads/cleanlanguage-plugin-1.0.18.zip",
-        "sha256": "c652be9a37e7632819d231593782d95ad048c0410247f9cfe1e0e62451bf881a"
+        "source": "git-subdir",
+        "url": "https://github.com/jposluns/cleanlanguage.git",
+        "path": "cleanlanguage",
+        "sha": "82d4838b58b3e868aeb3ff303c2e8f91d1918500"
+      }
+    },
+    {
+      "name": "aiqt",
+      "description": "Holds your AI assistant to one standard: accuracy, integrity, quality and trust come before progress, speed and cost.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/jposluns/guardrails.git",
+        "path": "plugin/aiqt",
+        "sha": "d05eff1538e2fb4035f4a6cf9e6ae58c5aa9c899"
       }
     }
   ]

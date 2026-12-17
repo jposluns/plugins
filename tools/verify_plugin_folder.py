@@ -281,7 +281,7 @@ def load_entry(marketplace, name):
     if len(found) != 1:
         raise GateError("{} holds {} entries named {!r}; exactly one is required".format(
             marketplace, len(found), name))
-    problems, _, _ = checker.check_marketplace(raw)
+    problems = checker.check_marketplace(raw)[0]
     if problems:
         raise GateError("the list does not pass the marketplace rules: " + "; ".join(problems))
     return found[0]["source"]

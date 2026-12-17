@@ -13,6 +13,9 @@ check the checksums of rule 8 in those files. --print-checksums prints the
 checksums of a file that passes, to paste into README.md and SHA256SUMS; the
 checker never writes a file. --base FILE names the base branch's
 marketplace.json and turns on rule 12; the pull request job passes it.
+Each difference from the base files is printed on a line of its own that
+starts with "difference: "; the pull request job copies those lines to its
+job summary.
 
 Owner ruling, 2026-12-16: the marketplace lists only GitHub folders pinned to
 full release commits, so that both Claude Code and the OpenAI workspace import
@@ -62,8 +65,12 @@ What it checks:
      <!-- checksums:begin --> to the line <!-- checksums:end -->, equal to the
      block made from the file: the sha256 of the file itself, then the
      repository, folder and commit of each entry. With --readme-base, the
-     README outside the block equals the base README outside its block.
+     base README must also hold one checksums block; when the README outside
+     the block differs from the base README outside its block, that is not a
+     problem: the checker prints the line "difference: README.md: the text
+     outside the checksums block differs from the base README".
      SHA256SUMS is the one line "<sha256>  .claude-plugin/marketplace.json".
+     The checksums block and SHA256SUMS must match the file exactly.
   9. An entry holds only the fields name, description and source. Any other
      field is refused, so that an entry cannot carry plugin parts of its own
      (for example hooks or servers) that the pinned folder does not hold.
@@ -82,17 +89,26 @@ What it checks:
      entry guardrails beside aiqt or aiqt-hooks. So two entries take the
      same repository only when ENTRY_PROJECTS gives both the same project,
      as it does for aiqt and aiqt-hooks; rule 13 keeps their folders apart.
- 12. With --base FILE, the file is compared with the base branch's file.
-     It fails closed: only an unchanged entry passes. Every entry of the
-     file is in the base file and equal to the base entry as a JSON value,
-     and every entry of the base file is still in the file. A new entry, a
-     removed or renamed entry, and any change to an entry (its source type,
-     url, path, sha or ref, or its description) is a problem that needs the
-     owner's review, because this checker cannot tell that a commit is a
-     release whose folder passed the gate. This includes the move from the
-     archive entries of before the owner ruling to git-subdir entries.
-     Every top-level field other than plugins equals the base file's field,
-     and so does every field of owner and of metadata.
+ 12. With --base FILE, the file is compared with the base branch's file,
+     and every difference is printed, one line each, as
+       difference: entry "<name>", field <field>, old <value>, new <value>
+     or, for a field outside plugins,
+       difference: outside plugins, field <field>, old <value>, new <value>
+     A value is shown as JSON, "(none)" when the field is absent on that
+     side; the characters ` < > and & in a value are shown as \\u escapes,
+     so a line is safe inside a Markdown code block. An entry is matched by
+     its name: a new entry lists each of its fields with old (none), a
+     removed entry each of its fields with new (none), and a renamed entry is
+     a removed entry and a new entry. Fields of a source, of owner and of
+     metadata are listed one by one (source.sha, owner.email). A new,
+     removed, renamed or changed entry and a changed field outside plugins
+     are not problems: each entry of the file must still pass every other
+     rule, and the owner reads the list before merging, because this checker
+     cannot tell that a commit is a release whose folder passed the gate.
+     The base file must be a list whose entries each have a name of their
+     own; any other base file is a problem. Values are compared as JSON
+     text, so 1, 1.0 and true are three different values. The order of the
+     entries is not compared.
  13. Two entries never take the same folder of one repository, and the
      folder of one entry is never inside the folder of another entry of the
      same repository. Repository names and path parts are compared part by
@@ -112,7 +128,10 @@ with --marketplace; never from the pull request's branch, because a pull
 request can change the gate itself. It does not run "claude plugin
 validate". It compares fields as JSON values.
 
-Any failure to read a file counts as a problem.
+Any failure to read a file counts as a problem. Every printed line is one
+line: a line break or other control character in a problem or a note is
+shown as a \\u escape, so a value from the file cannot start a line of its
+own (for example a false "difference: " line).
 Exit status: 0 when clean, 1 when there are problems, 2 for a usage error.
 """
 
@@ -166,14 +185,10 @@ FOLDER_PROBLEM = ("two entries never take the same folder of a repository, nor a
 # Rule 12.
 BASE_PROBLEM = ("base: the base branch's marketplace file is not a list whose entries each "
                 "have a name of their own, so the file could not be compared with it")
-BASE_REMOVED_PROBLEM = ("base: the entry {!r} of the base branch is not in the file; an entry "
-                        "is not removed or renamed without the owner's review")
-BASE_FIELD_PROBLEM = ('base: the field "{}" is not the same as in the base branch\'s file; a '
-                      'change outside "plugins" needs the owner\'s review')
-BASE_NEW_PROBLEM = ("base: the entry {!r} is not in the base branch's file; a new entry "
-                    "needs the owner's review")
-BASE_CHANGED_PROBLEM = ("base: the entry {!r} differs from the base branch's entry ({}); any "
-                        "change to an entry needs the owner's review")
+DIFFERENCE_PREFIX = "difference: "
+README_DIFFERENCE = ("README.md: the text outside the checksums block differs from the base "
+                     "README")
+FIELD_PART_RE = re.compile(r"[A-Za-z0-9_-]+")
 NULL_COMMIT = "0" * 40
 
 CATALOGUE_NAME = ".claude-plugin/marketplace.json"
@@ -401,46 +416,78 @@ def _base_entries(base_raw):
 _ABSENT = object()
 
 
-def _entry_changes(entry, base_entry):
-    """Name what differs between an entry and its base entry, source fields one by one."""
-    names = []
-    for key in sorted(set(entry) | set(base_entry), key=str):
-        value, base_value = entry.get(key, _ABSENT), base_entry.get(key, _ABSENT)
-        if value == base_value:
-            continue
-        if key == "source" and isinstance(value, dict) and isinstance(base_value, dict):
-            names.extend("source." + str(name) for name in sorted(set(value) | set(base_value),
-                                                                   key=str)
-                         if value.get(name, _ABSENT) != base_value.get(name, _ABSENT))
-        else:
-            names.append(str(key))
-    return names or ["the entry"]
+def _json_text(value):
+    """Return a value as one line of JSON, with ` < > and & as \\u escapes (rule 12)."""
+    if value is _ABSENT:
+        return "(none)"
+    text = json.dumps(value, ensure_ascii=True, sort_keys=True)
+    for char in "`<>&":
+        text = text.replace(char, "\\u{:04x}".format(ord(char)))
+    return text
 
 
-def _changed_fields(document, base_document):
-    """Return the names of the fields outside "plugins" that the base file holds otherwise."""
-    names = []
-    for key in sorted(set(document) | set(base_document)):
-        value, base_value = document.get(key, _ABSENT), base_document.get(key, _ABSENT)
-        if key == "plugins" or value == base_value:
-            continue
-        if isinstance(value, dict) and isinstance(base_value, dict):
-            inner = sorted(set(value) | set(base_value))
-            names.extend("{}.{}".format(key, name) for name in inner
-                         if value.get(name, _ABSENT) != base_value.get(name, _ABSENT))
-        else:
-            names.append(key)
-    return names
+def _same(value, base_value):
+    """True when two values are the same JSON text (so 1, 1.0 and true differ)."""
+    if value is _ABSENT or base_value is _ABSENT:
+        return value is base_value
+    return _json_text(value) == _json_text(base_value)
+
+
+def _field_name(parts):
+    return ".".join(part if FIELD_PART_RE.fullmatch(part) else _json_text(part)
+                    for part in parts)
+
+
+def _leaf_differences(parts, value, base_value):
+    """Return (field, old, new) for each field that differs; objects field by field."""
+    if _same(value, base_value):
+        return []
+    value_object, base_object = isinstance(value, dict), isinstance(base_value, dict)
+    if (value_object or value is _ABSENT) and (base_object or base_value is _ABSENT):
+        keys = set(value if value_object else ()) | set(base_value if base_object else ())
+        found = []
+        for key in sorted(keys, key=str):
+            found.extend(_leaf_differences(
+                parts + [str(key)],
+                value.get(key, _ABSENT) if value_object else _ABSENT,
+                base_value.get(key, _ABSENT) if base_object else _ABSENT))
+        return found
+    return [(_field_name(parts), _json_text(base_value), _json_text(value))]
+
+
+def _difference_lines(where, differences):
+    return ["{}, field {}, old {}, new {}".format(where, field, old, new)
+            for field, old, new in differences]
+
+
+def entry_differences(name, entry, base_entry):
+    """Return the rule 12 difference lines of one entry against its base entry."""
+    return _difference_lines("entry " + _json_text(name),
+                             _leaf_differences([], entry, base_entry))
+
+
+def field_differences(document, base_document):
+    """Return the rule 12 difference lines of the fields outside "plugins"."""
+    lines = []
+    for key in sorted(set(document) | set(base_document), key=str):
+        if key != "plugins":
+            lines.extend(_difference_lines("outside plugins", _leaf_differences(
+                [str(key)], document.get(key, _ABSENT), base_document.get(key, _ABSENT))))
+    return lines
 
 
 def check_marketplace(raw, base_raw=None):
-    """Check the bytes of a marketplace.json. Returns (problems, notes, plugin count)."""
-    problems, notes = [], []
+    """Check the bytes of a marketplace.json.
+
+    Returns (problems, notes, plugin count, differences); differences are the
+    rule 12 lines, without the "difference: " prefix, and are not problems.
+    """
+    problems, notes, differences = [], [], []
     document, problem = _parse_json(raw)
     if problem:
-        return [problem], notes, 0
+        return [problem], notes, 0, differences
     if not isinstance(document, dict):
-        return ["the top level must be a JSON object"], notes, 0
+        return ["the top level must be a JSON object"], notes, 0, differences
 
     if "name" not in document:
         problems.append('missing required field "name"')
@@ -486,11 +533,11 @@ def check_marketplace(raw, base_raw=None):
 
     if "plugins" not in document:
         problems.append('missing required field "plugins"')
-        return problems, notes, 0
+        return problems, notes, 0, differences
     plugins = document["plugins"]
     if not isinstance(plugins, list):
         problems.append('"plugins" must be an array')
-        return problems, notes, 0
+        return problems, notes, 0, differences
     if not plugins:
         notes.append('"plugins" is empty')
 
@@ -501,10 +548,9 @@ def check_marketplace(raw, base_raw=None):
             base_entries, base_failed = {}, True
             problems.append(problem)
         else:
-            problems.extend(BASE_FIELD_PROBLEM.format(name)
-                            for name in _changed_fields(document, base_document))
+            differences.extend(field_differences(document, base_document))
 
-    seen, folders = set(), []
+    seen, folders, listed = set(), [], set()
     names = {entry["name"] for entry in plugins
              if isinstance(entry, dict) and isinstance(entry.get("name"), str)}
     for index, entry in enumerate(plugins):
@@ -542,19 +588,22 @@ def check_marketplace(raw, base_raw=None):
             key = folder_key(entry["source"])
             if key is not None:
                 folders.append((label, key, entry["source"]["url"], entry["source"]["path"]))
-        # Rule 12: fail closed. Only an entry equal to the base branch's entry
-        # passes; a new entry or any change needs the owner's review.
-        if base_raw is not None and not base_failed and tied is not None:
-            if tied not in base_entries:
-                problems.append("{}: {}".format(label, BASE_NEW_PROBLEM.format(tied)))
-            elif entry != base_entries[tied]:
-                problems.append("{}: {}".format(label, BASE_CHANGED_PROBLEM.format(
-                    tied, ", ".join(_entry_changes(entry, base_entries[tied])))))
+        # Rule 12: list every difference from the base branch's entry of the
+        # same name. A difference is not a problem; the rules above still
+        # apply to the entry. A repeated name is listed once, for its first
+        # entry; rule 3 refuses the list.
+        if (base_raw is not None and not base_failed and tied is not None
+                and tied not in listed):
+            listed.add(tied)
+            differences.extend(entry_differences(tied, entry,
+                                                 base_entries.get(tied, _ABSENT)))
     # Rule 13: with or without a base, no two entries share a folder.
     problems.extend(_folder_problems(folders))
-    problems.extend(BASE_REMOVED_PROBLEM.format(name) for name in base_entries
-                    if name not in seen)
-    return problems, notes, len(plugins)
+    # Rule 12: a removed or renamed entry is listed, field by field.
+    for name, base_entry in base_entries.items():
+        if name not in seen:
+            differences.extend(entry_differences(name, _ABSENT, base_entry))
+    return problems, notes, len(plugins), differences
 
 
 # --------------------------------------------------------------------------
@@ -610,12 +659,16 @@ def _split_readme(text):
 
 
 def check_readme(text, block, base_text=None):
-    """Return the problems of a README text against a checksums block."""
+    """Return (problems, differences) of a README text against a checksums block.
+
+    A README whose text outside the block differs from the base README's is
+    not a problem; it gives the one difference README_DIFFERENCE (rule 8).
+    """
     parts = _split_readme(text)
     if parts is None:
         return ['README: must hold one checksums block: the line "{}" once and, after it, '
-                'the line "{}" once'.format(CHECKSUMS_BEGIN, CHECKSUMS_END)]
-    problems = []
+                'the line "{}" once'.format(CHECKSUMS_BEGIN, CHECKSUMS_END)], []
+    problems, differences = [], []
     if parts[1] != block:
         problems.append("README: the checksums block does not match the marketplace file; "
                         "replace it with the block that --print-checksums prints")
@@ -625,9 +678,8 @@ def check_readme(text, block, base_text=None):
             problems.append("README: the base README holds no single checksums block to "
                             "compare with")
         elif (parts[0], parts[2]) != (base[0], base[2]):
-            problems.append("README: the text outside the checksums block differs from the "
-                            "base README; that change needs the owner's review")
-    return problems
+            differences.append(README_DIFFERENCE)
+    return problems, differences
 
 
 def check_sums(body, raw):
@@ -659,7 +711,8 @@ def _read_text(path, what):
 
 
 def check_checksums(raw, readme=None, readme_base=None, sums_file=None):
-    problems = []
+    """Return (problems, differences) of the README and SHA256SUMS files (rule 8)."""
+    problems, differences = [], []
     if readme is not None:
         block = checksum_block(raw)
         text, problem = _read_text(readme, "README")
@@ -672,11 +725,20 @@ def check_checksums(raw, readme=None, readme_base=None, sums_file=None):
         elif problem or base_problem:
             problems.extend(text for text in (problem, base_problem) if text)
         else:
-            problems.extend(check_readme(text, block, base_text))
+            readme_problems, differences = check_readme(text, block, base_text)
+            problems.extend(readme_problems)
     if sums_file is not None:
         body, problem = _read_small(sums_file, "SHA256SUMS")
         problems.extend([problem] if problem else check_sums(body, raw))
-    return problems
+    return problems, differences
+
+
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
+
+
+def _one_line(text):
+    """Show each control character of a text as a \\u escape, so it prints as one line."""
+    return _CONTROL_RE.sub(lambda match: "\\u{:04x}".format(ord(match.group())), str(text))
 
 
 # --------------------------------------------------------------------------
@@ -687,7 +749,7 @@ def run_check(path, out=None, readme=None, readme_base=None, sums_file=None,
               print_checksums=False, base=None):
     out = out or sys.stdout
     print("check_marketplace: {}".format(path), file=out)
-    compared = ()
+    compared, differences = (), []
     try:
         with open(path, "rb") as handle:
             raw = handle.read(MAX_MARKETPLACE_BYTES + 1)
@@ -695,20 +757,27 @@ def run_check(path, out=None, readme=None, readme_base=None, sums_file=None,
         problems, notes, count = ["could not read the file: {}".format(error)], [], 0
     else:
         base_raw, base_problem = (None, None) if base is None else _read_small(base, "base")
-        problems, notes, count = check_marketplace(raw, base_raw)
+        problems, notes, count, differences = check_marketplace(raw, base_raw)
         problems.extend([base_problem] if base_problem else [])
-        problems.extend(check_checksums(raw, readme, readme_base, sums_file))
+        sums_problems, readme_differences = check_checksums(raw, readme, readme_base, sums_file)
+        problems.extend(sums_problems)
+        differences.extend(readme_differences)
         compared = (("base list", base), ("readme", readme), ("base readme", readme_base),
                     ("sums file", sums_file))
         if print_checksums and not problems and checksum_block(raw) is None:
             problems.append("the checksums could not be made from the file")
     for what, checked in compared:
         if checked is not None:
-            print("{}: {}".format(what, checked), file=out)
+            print("{}: {}".format(what, _one_line(checked)), file=out)
+    for difference in differences:
+        print("{}{}".format(DIFFERENCE_PREFIX, _one_line(difference)), file=out)
+    if base is not None or readme_base is not None:
+        print("check_marketplace: {} difference(s) from the base".format(len(differences)),
+              file=out)
     for note in notes:
-        print("note: {}".format(note), file=out)
+        print("note: {}".format(_one_line(note)), file=out)
     for problem in problems:
-        print("problem: {}".format(problem), file=out)
+        print("problem: {}".format(_one_line(problem)), file=out)
     if problems:
         print("check_marketplace: FAIL, {} problem(s)".format(len(problems)), file=out)
         return 1
@@ -728,14 +797,17 @@ def main(argv=None):
     parser.add_argument("path", nargs="?",
                         help="marketplace.json to check (default: the one in this repository)")
     parser.add_argument("--base", metavar="FILE",
-                        help="the base branch's marketplace.json: refuse a new, removed, "
-                             "renamed or changed entry and a changed field outside plugins; "
-                             "only an unchanged entry passes (rule 12)")
+                        help="the base branch's marketplace.json: print each difference "
+                             "from it (entry name, field, old value, new value) on a line "
+                             "that starts with 'difference: '; a new, removed, renamed or "
+                             "changed entry and a changed field outside plugins are not "
+                             "problems, and every other rule still applies (rule 12)")
     parser.add_argument("--readme", metavar="FILE",
                         help="check the checksums block of this README against the file")
     parser.add_argument("--readme-base", metavar="FILE",
-                        help="with --readme: the README must equal this base README outside "
-                             "the checksums block")
+                        help="with --readme: this base README must hold one checksums block; "
+                             "print a 'difference: ' line when the README differs from it "
+                             "outside the checksums block, which is not a problem")
     parser.add_argument("--sums-file", metavar="FILE",
                         help="check this SHA256SUMS against the file")
     parser.add_argument("--print-checksums", action="store_true",
@@ -792,14 +864,21 @@ def self_test():
         results.append((name, bool(passed), detail))
 
     def clean(name, document, base=None):
-        problems, _, _ = check_marketplace(_raw(document), None if base is None else _raw(base))
+        problems, _, _, _ = check_marketplace(_raw(document),
+                                              None if base is None else _raw(base))
         record("accepts " + name, not problems, repr(problems))
 
     def refused(name, document, fragment, base=None):
-        problems, _, _ = check_marketplace(
+        problems, _, _, _ = check_marketplace(
             document if isinstance(document, bytes) else _raw(document),
             None if base is None else _raw(base))
         record("refuses " + name, any(fragment in text for text in problems), repr(problems))
+
+    def listed(name, document, base, expected):
+        """A valid change against the base passes, and the list is exactly expected."""
+        problems, _, _, differences = check_marketplace(_raw(document), _raw(base))
+        record("accepts and lists " + name, not problems and differences == expected,
+               repr((problems, differences)))
 
     clean("a git-subdir entry pinned to a full commit", _doc(_entry()))
     clean("three entries", _doc(_entry("alpha"), _entry("beta", path="plugin/beta"),
@@ -979,47 +1058,128 @@ def self_test():
                                                                  path="plugin/aiqt"))))
     clean("two entries on the same path of two repositories",
           _doc(_entry("alpha"), _entry("beta")))
-    # Rule 12.
+    # Rule 12: a valid change passes and is listed; every other rule still applies.
     base = _doc(_entry("alpha"), _entry("beta"))
-    clean("the same commits as the base", _doc(_entry("alpha"), _entry("beta")), base)
-    refused("a new commit against the base (needs the owner)",
-            _doc(_entry("alpha", sha=_COMMIT_B), _entry("beta")), "(source.sha)", base)
-    refused("a new entry against the base (needs the owner)",
-            _doc(_entry("alpha"), _entry("beta"), _entry("gamma")),
-            "'gamma' is not in the base branch's file", base)
-    refused("a changed path against the base (needs the owner)",
-            _doc(_entry("alpha", path="plugin/other"), _entry("beta")), "(source.path)", base)
+    listed("the same commits as the base (no difference)",
+           _doc(_entry("alpha"), _entry("beta")), base, [])
+    listed("the same entries in another order (no difference)",
+           _doc(_entry("beta"), _entry("alpha")), base, [])
+    listed("a new commit against the base",
+           _doc(_entry("alpha", sha=_COMMIT_B), _entry("beta")), base,
+           ['entry "alpha", field source.sha, old "{}", new "{}"'.format(_COMMIT, _COMMIT_B)])
+    gamma = _entry("gamma")
+    listed("a new entry against the base",
+           _doc(_entry("alpha"), _entry("beta"), gamma), base,
+           ['entry "gamma", field description, old (none), new "The gamma plugin."',
+            'entry "gamma", field name, old (none), new "gamma"',
+            'entry "gamma", field source.path, old (none), new "plugin"',
+            'entry "gamma", field source.sha, old (none), new "{}"'.format(_COMMIT),
+            'entry "gamma", field source.source, old (none), new "git-subdir"',
+            'entry "gamma", field source.url, old (none), '
+            'new "https://github.com/jposluns/gamma.git"'])
+    listed("a changed path against the base",
+           _doc(_entry("alpha", path="plugin/other"), _entry("beta")), base,
+           ['entry "alpha", field source.path, old "plugin", new "plugin/other"'])
     with_ref = _entry("alpha")
     with_ref["source"]["ref"] = "v1.0.0"
-    refused("an added ref against the base (needs the owner)",
-            _doc(with_ref, _entry("beta")), "(source.ref)", base)
-    refused("a removed ref against the base (needs the owner)",
-            _doc(_entry("alpha"), _entry("beta")), "(source.ref)",
-            _doc(with_ref, _entry("beta")))
+    listed("an added ref against the base", _doc(with_ref, _entry("beta")), base,
+           ['entry "alpha", field source.ref, old (none), new "v1.0.0"'])
+    listed("a removed ref against the base", _doc(_entry("alpha"), _entry("beta")),
+           _doc(with_ref, _entry("beta")),
+           ['entry "alpha", field source.ref, old "v1.0.0", new (none)'])
     other_ref = _entry("alpha")
     other_ref["source"]["ref"] = "v1.0.1"
-    refused("a changed ref against the base (needs the owner)",
-            _doc(other_ref, _entry("beta")), "(source.ref)", _doc(with_ref, _entry("beta")))
+    listed("a changed ref against the base", _doc(other_ref, _entry("beta")),
+           _doc(with_ref, _entry("beta")),
+           ['entry "alpha", field source.ref, old "v1.0.0", new "v1.0.1"'])
     described = _entry("alpha")
-    described["description"] = "Other."
-    refused("a changed entry description against the base (needs the owner)",
-            _doc(described, _entry("beta")), "(description)", base)
+    described["description"] = "Other <b>`x`</b> & more."
+    listed("a changed entry description against the base, with ` < > & escaped",
+           _doc(described, _entry("beta")), base,
+           ['entry "alpha", field description, old "The alpha plugin.", '
+            'new "Other \\u003cb\\u003e\\u0060x\\u0060\\u003c/b\\u003e \\u0026 more."'])
     archive_base = _doc(dict(_entry("alpha"), source={
         "source": "archive", "url": "https://posluns.dev/alpha-plugin-1.0.0.zip",
         "sha256": "0" * 64}))
-    refused("the move from an archive base entry to git-subdir (needs the owner)",
-            _doc(_entry("alpha")), "any change to an entry needs the owner's review",
-            archive_base)
-    refused("a removed entry", _doc(_entry("alpha")), "'beta' of the base branch", base)
+    listed("the move from an archive base entry to git-subdir",
+           _doc(_entry("alpha")), archive_base,
+           ['entry "alpha", field source.path, old (none), new "plugin"',
+            'entry "alpha", field source.sha, old (none), new "{}"'.format(_COMMIT),
+            'entry "alpha", field source.sha256, old "{}", new (none)'.format("0" * 64),
+            'entry "alpha", field source.source, old "archive", new "git-subdir"',
+            'entry "alpha", field source.url, old '
+            '"https://posluns.dev/alpha-plugin-1.0.0.zip", '
+            'new "https://github.com/jposluns/alpha.git"'])
+    listed("a removed entry", _doc(_entry("alpha")), base,
+           ['entry "beta", field description, old "The beta plugin.", new (none)',
+            'entry "beta", field name, old "beta", new (none)',
+            'entry "beta", field source.path, old "plugin", new (none)',
+            'entry "beta", field source.sha, old "{}", new (none)'.format(_COMMIT),
+            'entry "beta", field source.source, old "git-subdir", new (none)',
+            'entry "beta", field source.url, old "https://github.com/jposluns/beta.git", '
+            'new (none)'])
+    problems, _, _, differences = check_marketplace(
+        _raw(_doc(_entry("alpha"), _entry("delta"))), _raw(base))
+    record("accepts and lists a renamed entry as one removed and one added entry",
+           not problems
+           and 'entry "delta", field name, old (none), new "delta"' in differences
+           and 'entry "beta", field name, old "beta", new (none)' in differences,
+           repr((problems, differences)))
     document = _doc(_entry("alpha"), _entry("beta"))
     document["description"] = "Other."
-    refused("a changed top-level field", document, 'the field "description"', base)
+    document["owner"]["email"] = "jeff@posluns.ca"
+    document["metadata"] = {"version": "2"}
+    listed("changed fields outside plugins", document, base,
+           ['outside plugins, field description, old "Test list.", new "Other."',
+            'outside plugins, field metadata.version, old (none), new "2"',
+            'outside plugins, field owner.email, old (none), new "jeff@posluns.ca"'])
+    document = _doc(_entry("alpha"), _entry("beta"))
+    document["metadata"] = {"version": "1"}
+    numeric = _doc(_entry("alpha"), _entry("beta"))
+    numeric["metadata"] = {"version": 1}
+    problems, _, _, differences = check_marketplace(_raw(numeric), _raw(document))
+    record("refuses and lists a metadata version that became a number",
+           any('"metadata.version" must be text' in text for text in problems)
+           and differences == ['outside plugins, field metadata.version, old "1", new 1'],
+           repr((problems, differences)))
+    # Rule 12: the refusals that remain with a base.
     moved = _entry("alpha")
     moved["source"]["url"] = "https://github.com/jposluns/alpha2.git"
-    refused("another repository for an entry", _doc(moved, _entry("beta")),
-            "(source.url)", dict(base))
+    refused("another repository for an entry, with a base", _doc(moved, _entry("beta")),
+            "the repository is the project of the entry (alpha)", base)
+    refused("a changed sha that is a short id, with a base",
+            _doc(_entry("alpha", sha=_COMMIT_B[:12]), _entry("beta")), '"sha" is required',
+            base)
+    refused("a new entry of another source type, with a base",
+            _doc(_entry("alpha"), _entry("beta"), dict(_entry("gamma"), source={
+                "source": "github", "repo": "jposluns/gamma", "sha": _COMMIT})),
+            "source type 'github' is not accepted", base)
+    refused("a new entry with a moving ref, with a base",
+            _doc(_entry("alpha"), _entry("beta"), _entry("gamma", ref="main")), '"ref"', base)
+    refused("a new entry with plugin parts of its own, with a base",
+            _doc(_entry("alpha"), _entry("beta"), dict(_entry("gamma"), hooks={})),
+            ENTRY_FIELDS_PROBLEM, base)
+    refused("a changed path into the folder of another entry, with a base",
+            _doc(aiqt, dict(hooks, source=dict(hooks["source"], path="plugin/aiqt"))),
+            FOLDER_PROBLEM, _doc(aiqt, hooks))
+    refused("a new entry that repeats a name, with a base",
+            _doc(_entry("alpha"), _entry("beta"), _entry("beta", path="other")),
+            "already used", base)
+    document = _doc(_entry("alpha"), _entry("beta"))
+    document["owner"] = {"name": "Someone"}
+    refused("a changed owner name, with a base", document, "owner.name", base)
+    document = _doc(_entry("alpha"), _entry("beta"))
+    document["name"] = "other"
+    refused("a changed marketplace name, with a base", document,
+            '"name" must be "jposluns"', base)
+    document = _doc(_entry("alpha"), _entry("beta"))
+    document["$schema"] = "x"
+    refused("an added unknown top-level field, with a base", document, TOP_FIELDS_PROBLEM,
+            base)
     refused("a base file that cannot be compared", _doc(), "base: the base branch",
             {"plugins": "x"})
+    refused("a base file with a repeated entry name", _doc(), "base: the base branch",
+            _doc(_entry(), _entry()))
 
     # Checksums and the command line.
     raw = _raw(_doc(_entry("alpha"), _entry("beta", path="plugin/beta")))
@@ -1053,8 +1213,40 @@ def self_test():
         base_readme = folder / "base.md"
         base_readme.write_text("# Other\n\n" + "\n".join(block) + "\n", encoding="utf-8")
         got, text = call(files + ["--readme-base", str(base_readme)])
-        record("command line fails a README that differs from its base outside the block",
-               got == 1 and "differs from the base README" in text, text)
+        record("command line passes a README that differs from its base outside the block, "
+               "and prints that the README text changed",
+               got == 0 and (DIFFERENCE_PREFIX + README_DIFFERENCE + "\n") in text
+               and "1 difference(s) from the base" in text, text)
+        no_block = folder / "no-block.md"
+        no_block.write_text("# Other\n", encoding="utf-8")
+        got, text = call(files + ["--readme-base", str(no_block)])
+        record("command line fails a base README with no checksums block",
+               got == 1 and "base README holds no single checksums block" in text, text)
+        stale = folder / "stale.md"
+        stale.write_text("# Other\n\n" + "\n".join(block).replace(_COMMIT, _COMMIT_B, 1)
+                         + "\n", encoding="utf-8")
+        got, text = call([str(market), "--readme", str(stale), "--sums-file", str(sums),
+                          "--readme-base", str(readme)])
+        record("command line fails a checksums block that does not match, with a README base",
+               got == 1 and "checksums block does not match" in text
+               and DIFFERENCE_PREFIX + README_DIFFERENCE in text, text)
+        base_market = folder / "base.json"
+        base_market.write_bytes(_raw(_doc(_entry("alpha", sha=_COMMIT_B),
+                                          _entry("beta", path="plugin/beta"))))
+        got, text = call(files + ["--base", str(base_market), "--readme-base", str(readme)])
+        record("command line passes a changed entry with --base and lists it",
+               got == 0 and text.count("\n" + DIFFERENCE_PREFIX) == 1
+               and ('\ndifference: entry "alpha", field source.sha, old "{}", new "{}"\n'
+                    .format(_COMMIT_B, _COMMIT)) in text
+               and "1 difference(s) from the base" in text, text)
+        odd = _doc(_entry("alpha"), _entry("beta", path="plugin/beta"))
+        odd["plugins"][0]["x\ndifference: forged"] = 1
+        odd_market = folder / "odd.json"
+        odd_market.write_bytes(_raw(odd))
+        got, text = call([str(odd_market), "--base", str(market)])
+        record("command line prints a field name with a line break on one line",
+               got == 1 and "\ndifference: forged" not in text
+               and "x\\u000adifference: forged" in text, text)
         got, text = call([str(market), "--print-checksums"])
         record("command line prints the checksums",
                got == 0 and text.endswith(sums_line(raw)) and block[3] in text, text)

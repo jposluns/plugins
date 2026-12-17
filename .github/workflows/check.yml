@@ -15,9 +15,9 @@ name: Marketplace check
 # started. Nothing in this file starts a new run when the base branch moves.
 # The branch protection of main must therefore require this check together
 # with "Require branches to be up to date before merging" (see the README).
-# A pin change always fails this check and is merged by an administrator
-# bypass, which also skips that setting; the owner then checks by hand that
-# the branch holds the last commit of main (see the README).
+# A pin change passes this check when it passes every rule; the check lists
+# each difference from main in the job summary, and the owner, the code owner
+# of the three files, reads that list before approving the merge.
 #
 # The "edited" type is in the list for a pull request whose base branch is
 # changed: the run then starts again, with the workflow and the checker of the
@@ -109,10 +109,17 @@ jobs:
       # .claude-plugin/marketplace.json are the base branch's own files, from
       # the work tree. The checker refuses every source other than a
       # git-subdir folder of a jposluns GitHub repository pinned to a full
-      # commit. With --base it fails closed: only an entry equal to main's
-      # passes, and a new, removed, renamed or changed entry (source, url,
-      # path, sha, ref or description) and a changed field outside plugins
-      # each need the owner's review. The checker uses no network; the
+      # commit. With --base it prints one "difference: " line for each
+      # difference from main (entry name, field, old value, new value): a new,
+      # removed, renamed or changed entry and a changed field outside plugins
+      # are listed, not refused, and every entry must still pass every other
+      # rule. With --readme-base it prints a "difference: " line when the
+      # README text outside the checksums block changed; the checksums block
+      # and SHA256SUMS must still match exactly. This step writes those lines
+      # to the job summary, in a code block (the checker shows ` < > and & in
+      # a value as \u escapes and prints every line as one line), even when
+      # the check fails, and then exits with the checker's status. The checker
+      # uses no network; the
       # folder-equals-zip release gate (tools/verify_plugin_folder.py) needs a
       # clone and the zip, so the release owner runs it before opening the
       # pull request, from a clone of main, passing the pull request's
@@ -121,19 +128,29 @@ jobs:
       - name: Check the pull request's marketplace.json, README.md and SHA256SUMS
         shell: bash
         run: |
+          set -u -o pipefail
+          output="${RUNNER_TEMP}/check-output.txt"
+          status=0
           python3 -I -B tools/check_marketplace.py "${RUNNER_TEMP}/pr-file-1" \
             --base .claude-plugin/marketplace.json \
             --readme "${RUNNER_TEMP}/pr-file-2" --readme-base README.md \
-            --sums-file "${RUNNER_TEMP}/pr-file-3"
+            --sums-file "${RUNNER_TEMP}/pr-file-3" > "$output" 2>&1 || status=$?
+          cat "$output"
+          {
+            echo "## Differences from the base branch"
+            echo
+            echo "Pull request head: ${PR_HEAD_SHA}. Checker exit status: ${status}."
+            echo
+            echo '```text'
+            grep -E '^difference: ' "$output" || echo "(no difference)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
-      # Only these three files may change; any change to an entry fails the
-      # step above, so the job passes only for a pull request that leaves every
-      # entry as on main (for example one that only reorders the entries or
-      # reformats the file, with the matching checksums table and SHA256SUMS).
-      # A change to any other file fails this step and needs the owner's review
-      # (see .github/CODEOWNERS and the README).
-      # It runs even when the step above fails (a pin change always fails it),
-      # so that the owner sees which files the pull request changes.
+      # Only these three files may change. A change to any other file fails
+      # this step and needs the owner's review (see .github/CODEOWNERS and the
+      # README). It runs even when the step above fails, so that the owner
+      # sees which files the pull request changes.
       - name: Entry-only check
         if: ${{ !cancelled() }}
         shell: bash

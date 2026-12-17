@@ -40,14 +40,14 @@ run before the pull request that changes an entry's commit; it is not a check
 in this repository, and the checker uses no network and does not run it. The
 owner runs the gate from a clone of `main`, passing the pull request's
 `.claude-plugin/marketplace.json` with `--marketplace`, and never runs
-`tools/` from the pull request's branch (see the pull request template). What
-the repository's check enforces is that every entry change fails the job as
-needing the owner's review; the review itself is required only with the
-branch-protection settings below. The `marketplace-check` job fails closed:
-compared with the list on `main`, only an unchanged entry passes. A new entry,
-a removed or renamed entry, and any change to an entry (its `source`, `url`,
-`path`, `sha`, `ref` or `description`) fails the job as needing the owner's
-review, and the owner is the code owner of every file.
+`tools/` from the pull request's branch (see the pull request template). The
+`marketplace-check` job compares the list with the list on `main` and writes
+each difference to its job summary: a new entry, a removed or renamed entry,
+and any change to an entry (its `source`, `url`, `path`, `sha`, `ref` or
+`description`). Such a change passes the job when it passes every other rule.
+The owner is the code owner of every file, so every entry change asks for the
+owner's review; the review is required for a merge only with the
+branch-protection settings below.
 
 ## What is checked
 
@@ -99,65 +99,60 @@ The checker checks that:
   pass together, but not both in `plugin/aiqt`, and not one in `plugin` and
   the other in `plugin/aiqt-hooks`). Repository names and folders are
   compared without regard to letter case;
-- compared with the list on `main`, every entry is unchanged: no entry is
-  added, removed or renamed, and each entry equals the entry of the same name
-  on `main`, field for field (`description`, and `source` with its `url`,
-  `path`, `sha` and `ref`). Any difference needs the owner's review, since the
-  checker cannot tell whether a commit is a release, or which folder of it
-  passed the gate;
-- compared with the list on `main`, every field outside `plugins` is the same:
-  the marketplace `name` and `description`, each field of `owner` and each
-  field of `metadata`. None is added, removed or changed;
-- the checksums table in this README and the `SHA256SUMS` file match the list.
+- compared with the list on `main`, every difference is listed, one line
+  each, with the entry name, the field, the old value and the new value: a
+  new entry, a removed or renamed entry (a renamed entry is listed as removed
+  and added), any change to an entry field for field (`description`, and
+  `source` with its `url`, `path`, `sha` and `ref`), and any change to a field
+  outside `plugins` (the marketplace `description`, each field of `owner` and
+  each field of `metadata`). A difference is not a problem: each entry must
+  still pass every rule above, and the marketplace `name` and the owner name
+  stay fixed. The checker cannot tell whether a commit is a release, or which
+  folder of it passed the gate, so the owner reads the list;
+- the checksums table in this README and the `SHA256SUMS` file match the list
+  exactly. The text of this README outside the checksums table may differ
+  from the README on `main`; the checker then prints that the README text
+  changed. The README on `main` must hold one checksums table to compare with.
 
-The job passes only when the pull request changes
-`.claude-plugin/marketplace.json`, the checksums table in this README and
-`SHA256SUMS`, and nothing else, and leaves every entry as it is on `main`. Any
-other change needs the owner's review: the job fails for it.
+The job writes the list of differences, and the line for a README text
+change, to its job summary, in a code block. A value is shown as JSON, with
+`` ` ``, `<`, `>` and `&` as `\u` escapes, so a value cannot change how the
+summary is shown, and every line the checker prints is one line. The job
+passes only when the pull request changes no file other than
+`.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS`, and the
+checker finds no problem. A change to any other file needs the owner's
+review: the job fails for it.
 `.github/CODEOWNERS` names the owner as the code owner of every file (`*`),
 and by name of
-`.github/`, `tools/`, `.claude-plugin/marketplace.json`, `README.md` and
-`SHA256SUMS`, and so of the `CODEOWNERS` file itself. That file
+`.github/`, `tools/`, `.claude-plugin/`, `.claude-plugin/marketplace.json`,
+`README.md` and `SHA256SUMS`, and so of the `CODEOWNERS` file itself, so every
+entry change asks for the owner's review. That file
 alone does not make the owner's review a condition of a merge: the "Require
 review from Code Owners" setting of `main` does (see the administrator's
-settings below).
+settings below). The `main-check` job has no earlier list to compare with, so
+it lists no difference.
 
-Adding, removing or renaming an entry, any change to an entry (another
-repository, folder, commit, `ref` or description) and changing a field outside
-`plugins` need the owner's review too: the job fails for each of them. The
-`main-check` job has no earlier list to compare with, so it does not apply
-these rules.
-
-So every release, and every pull request that adds an entry, fails the
-required `marketplace-check` job by design, and no approval turns it green.
-The owner reviews such a pull request and merges it past the failed check
-(an administrator bypass of the branch protection of `main`). That bypass
-also skips the checks the job makes for the same merge (the form of the list,
-the checksums table, `SHA256SUMS` and the README outside the table) and the
-"Require branches to be up to date before merging" setting, so the owner
-reads the job's output first: apart from the "needs the owner's review"
-lines for the entries the pull request changes, it must show no problem. The
+So a release, and a pull request that adds an entry, passes the required
+`marketplace-check` job when every rule other than the comparison passes. The
+owner reads the list of differences in the job summary before approving the
+merge: each line must be a change the pull request means to make. The
 entry-only step runs even when the checker fails, so the output also shows
 whether the pull request changes any other file. The `main-check` job runs the
 checker again on `main` after the merge.
 
 The job judges a pull request against `main` as it was when the job started,
 and nothing starts it again when `main` changes. Updating the branch starts a
-new run. Before a bypass merge, the owner checks that the pull request's
-branch holds the last commit of `main` and that the output read is from the
-run for the last commit of that branch; the bypass does not check this. The
-job is green only for a pull request that leaves every entry and every field
-outside `plugins` as on `main`: for example one that only reorders the entries
-or reformats the list, with the checksums table and `SHA256SUMS` that match
-it. The checker does not compare the order of the entries or the formatting
-of the file, so such a pull request changes the digest of the list with a
-green job; only the owner's review ("Require review from Code Owners", below)
-stops its merge. For a green pull request, branch protection enforces that
-its branch is up to date when `main` requires the `marketplace-check` job
-together with "Require branches to be up to date before merging". The
-`main-check` job runs the same checker on `main` after each push to it, and
-fails when `main` holds a list, a checksums table or a `SHA256SUMS` that the
-checker refuses.
+new run. Branch protection enforces that the branch is up to date when `main`
+requires the `marketplace-check` job together with "Require branches to be up
+to date before merging"; the owner reads the summary of the run for the last
+commit of the branch. The checker does not compare the order of the entries
+or the formatting of the file, so a pull request that only reorders the
+entries or reformats the list, with the checksums table and `SHA256SUMS` that
+match it, changes the digest of the list with a green job and an empty list
+of differences; only the owner's review ("Require review from Code Owners",
+below) stops its merge. The `main-check` job runs the same checker on `main`
+after each push to it, and fails when `main` holds a list, a checksums table
+or a `SHA256SUMS` that the checker refuses.
 
 The job takes its workflow and checker from the base branch of the pull
 request. A branch other than `main` can hold an older check, so a pull request
@@ -177,7 +172,7 @@ owner of that file has approved it. Here every file an entry-only pull request
 changes has a code owner: the list, this README and `SHA256SUMS`, beside the
 files under `.github/` and `tools/`. So with the setting, no pull request that
 pins a commit is merged without the owner's approval; the `marketplace-check`
-job judges the form, and fails for every new or changed entry. Without the
+job judges the form, and lists every new or changed entry. Without the
 setting, `CODEOWNERS` only makes GitHub ask the owner for a review, and a
 pull request can be merged without that review. The setting has not been
 tested on this repository, and this repository does not record which settings
@@ -245,7 +240,7 @@ from the repository root. Then look for a `jposluns-plugins` row with the same
 digest.
 
 Whoever changes the list updates the table and `SHA256SUMS` in the same pull
-request. `python3 -I -B tools/check_marketplace.py --print-checksums` prints
+request, and the job summary lists the change. `python3 -I -B tools/check_marketplace.py --print-checksums` prints
 both, and the `marketplace-check` job fails when either does not match the list.
 
 ## Other ways to install

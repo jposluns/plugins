@@ -14,21 +14,26 @@ Release zip and its published sha256:
 ## Entry-only checklist
 
 The `marketplace-check` job checks the form of each line below. It cannot
-check that the commit is a release or that its folder equals the release zip,
-so it fails closed: compared with `main`, only an unchanged entry passes. A new
-entry, a removed or renamed entry, and any change to an entry (its `source`,
-`url`, `path`, `sha`, `ref` or `description`) fails the job as needing the
-owner's review. The owner's approval does not turn the job green: the owner
-reviews the change and merges it past the failed check (see "What is checked"
-in the README).
+check that the commit is a release or that its folder equals the release zip.
+Compared with `main`, a new entry, a removed or renamed entry, any change to
+an entry (its `source`, `url`, `path`, `sha`, `ref` or `description`), a
+changed field outside `plugins` and a change to the text of `README.md`
+outside the checksums table are not refused: the job passes when every other
+rule passes, and writes each difference (entry name, field, old value, new
+value, and a line when the README text changed) to its job summary. The
+checksums table and `SHA256SUMS` must still match the list exactly. The
+owner, the code owner of the three files, reads that list before approving
+and merging (see "What is checked" in the README).
 
-- [ ] Only `.claude-plugin/marketplace.json`, the checksums table in
-      `README.md` and `SHA256SUMS` changed. The table and the `SHA256SUMS` line
+- [ ] Only `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS`
+      changed. The checksums table in `README.md` and the `SHA256SUMS` line
       are the output of
-      `python3 -I -B tools/check_marketplace.py --print-checksums`.
-- [ ] The change is inside `plugins`. Every field outside it is the same as on
-      `main`: the marketplace `name` and `description`, each field of `owner`
-      and each field of `metadata`. No entry is removed or renamed.
+      `python3 -I -B tools/check_marketplace.py --print-checksums`. Any change
+      to `README.md` outside the checksums table is described here.
+- [ ] Each difference in the job summary is one this pull request means to
+      make. A change outside `plugins` (the marketplace `description`, a
+      field of `owner` or of `metadata`) and a removed or renamed entry are
+      described here.
 - [ ] The entry holds only `name`, `description` and `source`, and the source
       is a `git-subdir` source (owner ruling, 2026-12-16) with only `source`,
       `url`, `path` and `sha`.

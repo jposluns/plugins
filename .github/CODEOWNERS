@@ -6,18 +6,19 @@
 # turned on (see the README); without that setting GitHub only asks the owner
 # for a review.
 # Entry-only pull requests change only .claude-plugin/marketplace.json, the
-# checksums table in README.md and SHA256SUMS. The marketplace-check job
-# judges their form and fails closed: compared with main, only an unchanged
-# entry passes. A new entry, a removed or renamed entry, any change to an
-# entry (its source, url, path, sha, ref or description) and a README.md that
-# differs from main's outside the checksums table fail the job as needing the
-# owner's review. A pinned commit is a release only when the owner says so,
-# so the owner owns all three files, and every other file too.
+# README.md and SHA256SUMS. The marketplace-check job judges their form: a
+# new, removed, renamed or changed entry, a changed field outside "plugins"
+# and a README.md text change outside the checksums table pass the job when
+# every other rule passes, and the job lists each difference from main in its
+# summary. A pinned commit is a release only when the owner says so, so every
+# entry change asks for the owner's review through the lines for
+# /.claude-plugin/, /README.md and /SHA256SUMS below.
 
 *                                @jposluns
 /.github/                        @jposluns
 /tools/                          @jposluns
 /.github/CODEOWNERS              @jposluns
+/.claude-plugin/                 @jposluns
 /.claude-plugin/marketplace.json @jposluns
 /SHA256SUMS                      @jposluns
 /README.md                       @jposluns

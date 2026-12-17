@@ -45,8 +45,9 @@ owner runs the gate from a clone of `main`, passing the pull request's
 each difference to its job summary: a new entry, a removed or renamed entry,
 and any change to an entry (its `source`, `url`, `path`, `sha`, `ref` or
 `description`). Such a change passes the job when it passes every other rule
-and changes no file other than those three. Anyone with write access can then
-merge it; see "Residual risk" below.
+and changes no file other than `.claude-plugin/marketplace.json`, `README.md`
+and `SHA256SUMS`. Anyone with write access can then merge it; see "Residual
+risk" below.
 
 ## What is checked
 
@@ -108,12 +109,16 @@ The checker checks that:
   line). A difference is not a problem: each entry must
   still pass every rule above, and the marketplace `name` and the owner name
   stay fixed. The checker cannot tell whether a commit is a release, or which
-  folder of it passed the gate, so the owner reads the list;
+  folder of it passed the gate, so the job lists each difference in its job
+  summary for whoever reviews the pull request;
 - the checksums table in this README and the `SHA256SUMS` file match the list
   exactly. The text of this README outside the checksums table may differ
   from the README on `main`; the checker then prints that the README text
   changed, and then each removed and each added line outside the table. The
-  README on `main` must hold one checksums table to compare with.
+  text before the table and the text after it are compared separately, so a
+  line that moves across the table, or a table that moves, is listed as a
+  removed line and an added line. The README on `main` must hold one
+  checksums table to compare with.
 
 The job writes the list of differences, and the lines for a README text
 change, to its job summary, in a code block. A value or README line is shown
@@ -124,6 +129,11 @@ shows at most 524,288 bytes of difference lines, whole lines in order. When
 the list is longer, the summary says how many lines were left out, the full
 list stays in the job log, and the job fails, so a list that cannot be shown
 in full never passes.
+
+The summary limit and the entry-only step are shell code in the workflow. The
+self-tests (`--self-test`) cover only the two Python tools, not that shell
+code; it runs only when the workflow runs on GitHub, so those runs are its
+only test.
 
 The job's entry-only step passes only when the pull request changes one or
 more of `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS` and no
@@ -150,14 +160,18 @@ to the owner: valid entry changes pass the required check; changes to the
 tools still need the owner's override.
 
 The risk the owner accepted with that ruling: anyone with write access to this
-repository can merge a pull request that changes only the list, this README
-and `SHA256SUMS` and passes every rule, without the owner's review. The check
+repository can merge a pull request that changes one or more of the list, this
+README and `SHA256SUMS`, and no other file, and passes every rule, without the
+owner's review. That includes a pull request that changes only the text of
+this README and no entry: the entry-only step accepts any of the three files
+alone, so such a pull request passes the required check too. The check
 cannot tell whether a pinned commit is a release, or whether its folder passed
 the release gate. This repository does not claim that code-owner review stops
 such a merge: it does not record which branch-protection settings `main` has,
 and the "Require review from Code Owners" setting has not been tested on it.
-The owner reads the job summary of each entry change, before or after its
-merge. The ruling is to be revisited once the right checks are fixed.
+The job lists each difference in its job summary for whoever reviews the pull
+request; nothing in this repository makes anyone read it. The ruling is to be
+revisited once the right checks are fixed.
 
 ### Landing this change
 
@@ -173,9 +187,9 @@ The job judges a pull request against `main` as it was when the job started,
 and nothing starts it again when `main` changes. Updating the branch starts a
 new run. Branch protection enforces that the branch is up to date when `main`
 requires the `marketplace-check` job together with "Require branches to be up
-to date before merging"; the owner reads the summary of the run for the last
-commit of the branch. The checker does not compare the order of the entries
-or the formatting of the file, so a pull request that only reorders the
+to date before merging". Each run writes its own job summary, which lists the
+differences of the commit that run checked. The checker does not compare the
+order of the entries or the formatting of the file, so a pull request that only reorders the
 entries or reformats the list, with the checksums table and `SHA256SUMS` that
 match it, changes the digest of the list with a green job and an empty list
 of differences; under the residual risk above, anyone with write access can

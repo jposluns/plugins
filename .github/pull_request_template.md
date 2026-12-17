@@ -27,13 +27,16 @@ Compared with `main`, a new entry, a removed or renamed entry, any change to
 an entry (its `source`, `url`, `path`, `sha`, `ref` or `description`), a
 changed field outside `plugins` and a change to the text of `README.md`
 outside the checksums table are not refused: the job passes when every other
-rule passes, and writes each difference (entry name, field, old value, new
-value, and a line when the README text changed) to its job summary. The
+rule passes, and writes each difference to its job summary: for the list,
+one line per field with the entry name, field, old value and new value; for
+`README.md`, one line saying that its text changed, then one line for each
+removed or added line outside the checksums table. The
 checksums table and `SHA256SUMS` must still match the list exactly. When the
 list of differences is too long for the job summary, the summary says how
 many lines were left out and the job fails. Under the owner's ruling
-("option 2"), anyone with write access can merge a pull request that passes;
-see "Residual risk" in the README.
+("option 2"), anyone with write access can merge a pull request that passes,
+including one that changes only the text of `README.md` and no entry; see
+"Residual risk" in the README.
 
 - [ ] Only one or more of `.claude-plugin/marketplace.json`, `README.md` and
       `SHA256SUMS` changed, and no other file. The checksums table in `README.md` and the `SHA256SUMS` line

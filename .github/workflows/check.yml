@@ -174,7 +174,7 @@ jobs:
             echo '```'
             if [ "$left_out" -ne 0 ]; then
               echo
-              echo "${left_out} difference line(s) were left out of this summary, because the list is larger than ${SUMMARY_LIMIT} bytes. The full list is in the log of this step. This step fails, so the owner must read the log."
+              echo "${left_out} difference line(s) were left out of this summary, because the list is larger than ${SUMMARY_LIMIT} bytes. The full list is in the log of this step, and this step fails."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$left_out" -ne 0 ]; then
@@ -186,9 +186,9 @@ jobs:
       # A pull request passes this step when it changes one or more of
       # .claude-plugin/marketplace.json, README.md and SHA256SUMS and no other
       # file. A change to any other file, or a pull request that changes no
-      # file, fails this step and needs the owner (see the README). It runs
-      # even when the step above fails, so that the owner sees which files
-      # the pull request changes.
+      # file, fails this step and needs the owner's override (see the README).
+      # It runs even when the step above fails, so that its output shows which
+      # files the pull request changes.
       - name: Entry-only check
         if: ${{ !cancelled() }}
         shell: bash
@@ -221,7 +221,7 @@ jobs:
             printf '%s\n' "$CATALOGUE" "$README" "$SUMS"
             echo "This pull request also changes:"
             printf '%s' "$other"
-            echo "A change to any other file needs the owner."
+            echo "A change to any other file needs the owner's override."
             exit 1
           fi
           echo "The pull request changes only these files:"

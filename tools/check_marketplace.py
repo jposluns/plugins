@@ -71,7 +71,9 @@ What it checks:
      outside the checksums block differs from the base README", then one
      line "difference: README.md: removed line <text>" or "difference:
      README.md: added line <text>" for each line outside the block that was
-     removed or added, the text shown as JSON as in rule 12.
+     removed or added, the text shown as JSON as in rule 12. The text before
+     the block and the text after it are compared separately, so a line that
+     moves across the block is listed as removed and added.
      SHA256SUMS is the one line "<sha256>  .claude-plugin/marketplace.json".
      The checksums block and SHA256SUMS must match the file exactly.
   9. An entry holds only the fields name, description and source. Any other
@@ -107,8 +109,9 @@ What it checks:
      with no field, {}, that was added or removed is listed as one line. A new,
      removed, renamed or changed entry and a changed field outside plugins
      are not problems: each entry of the file must still pass every other
-     rule, and the owner reads the list before merging, because this checker
-     cannot tell that a commit is a release whose folder passed the gate.
+     rule. The list is printed for whoever reviews the change, because this
+     checker cannot tell that a commit is a release whose folder passed the
+     gate.
      The base file must be a list whose entries each have a name of their
      own; any other base file is a problem. Values are compared as JSON
      text, so 1, 1.0 and true are three different values. The order of the
@@ -687,8 +690,12 @@ def check_readme(text, block, base_text=None):
             problems.append("README: the base README holds no single checksums block to "
                             "compare with")
         elif (parts[0], parts[2]) != (base[0], base[2]):
+            # The text before the block and the text after it are compared
+            # separately, so a line that moves across the block, or a block
+            # that moves, is listed as a removed line and an added line.
             differences.append(README_DIFFERENCE)
-            differences.extend(_readme_line_differences(base[0] + base[2], parts[0] + parts[2]))
+            differences.extend(_readme_line_differences(base[0], parts[0]))
+            differences.extend(_readme_line_differences(base[2], parts[2]))
     return problems, differences
 
 
@@ -830,8 +837,9 @@ def main(argv=None):
                         help="check the checksums block of this README against the file")
     parser.add_argument("--readme-base", metavar="FILE",
                         help="with --readme: this base README must hold one checksums block; "
-                             "print a 'difference: ' line when the README differs from it "
-                             "outside the checksums block, which is not a problem")
+                             "when the README differs from it outside the checksums block, "
+                             "which is not a problem, print a 'difference: ' line saying so, "
+                             "then one for each removed or added line")
     parser.add_argument("--sums-file", metavar="FILE",
                         help="check this SHA256SUMS against the file")
     parser.add_argument("--print-checksums", action="store_true",
@@ -1263,6 +1271,16 @@ def self_test():
                got == 0 and '\ndifference: README.md: removed line '
                '"\\u003cb\\u003e\\u0060x\\u0060\\u003c/b\\u003e \\u0026 y"\n' in text
                and "2 difference(s) from the base" in text, text)
+        base_readme.write_text("# T\n\nEnd.\n" + "\n".join(block) + "\n", encoding="utf-8")
+        moved = folder / "moved.md"
+        moved.write_text("# T\n\n" + "\n".join(block) + "\nEnd.\n", encoding="utf-8")
+        got, text = call([str(market), "--readme", str(moved), "--sums-file", str(sums),
+                          "--readme-base", str(base_readme)])
+        record("command line lists each line that moves across the checksums block",
+               got == 0 and (DIFFERENCE_PREFIX + README_DIFFERENCE + "\n") in text
+               and '\ndifference: README.md: removed line "End."\n' in text
+               and '\ndifference: README.md: added line "End."\n' in text
+               and "3 difference(s) from the base" in text, text)
         no_block = folder / "no-block.md"
         no_block.write_text("# Other\n", encoding="utf-8")
         got, text = call(files + ["--readme-base", str(no_block)])

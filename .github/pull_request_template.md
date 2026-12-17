@@ -2,7 +2,15 @@
 
 - [ ] Adds an entry
 - [ ] Updates an entry (new release commit)
-- [ ] Something else (needs owner review)
+- [ ] Something else (fails the `marketplace-check` job; needs the owner's
+      override)
+
+A change to `tools/`, `.github/` or any file other than
+`.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS` fails the
+required `marketplace-check` job and lands only with the owner's override.
+The change that brought in this check (pull request 31, with the commit that
+lists entry changes instead of refusing them) lands as one pull request of
+that kind, which the owner merges once with the override; it is not split.
 
 Plugin name:
 Repository (`https://github.com/jposluns/<project>.git`):
@@ -21,12 +29,14 @@ changed field outside `plugins` and a change to the text of `README.md`
 outside the checksums table are not refused: the job passes when every other
 rule passes, and writes each difference (entry name, field, old value, new
 value, and a line when the README text changed) to its job summary. The
-checksums table and `SHA256SUMS` must still match the list exactly. The
-owner, the code owner of the three files, reads that list before approving
-and merging (see "What is checked" in the README).
+checksums table and `SHA256SUMS` must still match the list exactly. When the
+list of differences is too long for the job summary, the summary says how
+many lines were left out and the job fails. Under the owner's ruling
+("option 2"), anyone with write access can merge a pull request that passes;
+see "Residual risk" in the README.
 
-- [ ] Only `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS`
-      changed. The checksums table in `README.md` and the `SHA256SUMS` line
+- [ ] Only one or more of `.claude-plugin/marketplace.json`, `README.md` and
+      `SHA256SUMS` changed, and no other file. The checksums table in `README.md` and the `SHA256SUMS` line
       are the output of
       `python3 -I -B tools/check_marketplace.py --print-checksums`. Any change
       to `README.md` outside the checksums table is described here.
@@ -65,7 +75,7 @@ and merging (see "What is checked" in the README).
           --zip-sha256 <published sha256>
 
 If a box cannot be ticked, this is not an entry-only pull request. Say why and
-wait for owner review.
+wait for the owner.
 
 After the merge, the owner adds the `jposluns-plugins` row for the merged
 marketplace file to https://posluns.dev/hashes.txt by hand (see "Checksums" in

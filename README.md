@@ -44,10 +44,9 @@ owner runs the gate from a clone of `main`, passing the pull request's
 `marketplace-check` job compares the list with the list on `main` and writes
 each difference to its job summary: a new entry, a removed or renamed entry,
 and any change to an entry (its `source`, `url`, `path`, `sha`, `ref` or
-`description`). Such a change passes the job when it passes every other rule.
-The owner is the code owner of every file, so every entry change asks for the
-owner's review; the review is required for a merge only with the
-branch-protection settings below.
+`description`). Such a change passes the job when it passes every other rule
+and changes no file other than those three. Anyone with write access can then
+merge it; see "Residual risk" below.
 
 ## What is checked
 
@@ -105,40 +104,70 @@ The checker checks that:
   and added), any change to an entry field for field (`description`, and
   `source` with its `url`, `path`, `sha` and `ref`), and any change to a field
   outside `plugins` (the marketplace `description`, each field of `owner` and
-  each field of `metadata`). A difference is not a problem: each entry must
+  each field of `metadata`; an empty object `{}` added or removed is one
+  line). A difference is not a problem: each entry must
   still pass every rule above, and the marketplace `name` and the owner name
   stay fixed. The checker cannot tell whether a commit is a release, or which
   folder of it passed the gate, so the owner reads the list;
 - the checksums table in this README and the `SHA256SUMS` file match the list
   exactly. The text of this README outside the checksums table may differ
   from the README on `main`; the checker then prints that the README text
-  changed. The README on `main` must hold one checksums table to compare with.
+  changed, and then each removed and each added line outside the table. The
+  README on `main` must hold one checksums table to compare with.
 
-The job writes the list of differences, and the line for a README text
-change, to its job summary, in a code block. A value is shown as JSON, with
-`` ` ``, `<`, `>` and `&` as `\u` escapes, so a value cannot change how the
-summary is shown, and every line the checker prints is one line. The job
-passes only when the pull request changes no file other than
-`.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS`, and the
-checker finds no problem. A change to any other file needs the owner's
-review: the job fails for it.
-`.github/CODEOWNERS` names the owner as the code owner of every file (`*`),
-and by name of
-`.github/`, `tools/`, `.claude-plugin/`, `.claude-plugin/marketplace.json`,
-`README.md` and `SHA256SUMS`, and so of the `CODEOWNERS` file itself, so every
-entry change asks for the owner's review. That file
-alone does not make the owner's review a condition of a merge: the "Require
-review from Code Owners" setting of `main` does (see the administrator's
-settings below). The `main-check` job has no earlier list to compare with, so
-it lists no difference.
+The job writes the list of differences, and the lines for a README text
+change, to its job summary, in a code block. A value or README line is shown
+as JSON, with `` ` ``, `<`, `>` and `&` as `\u` escapes, so it cannot change
+how the summary is shown, and every line the checker prints is one line (a
+line break or other control character is shown as a `\u` escape). The summary
+shows at most 524,288 bytes of difference lines, whole lines in order. When
+the list is longer, the summary says how many lines were left out, the full
+list stays in the job log, and the job fails, so a list that cannot be shown
+in full never passes.
+
+The job's entry-only step passes only when the pull request changes one or
+more of `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS` and no
+other file. The job passes only when that step passes and the checker finds no
+problem. A change to any other file, or a pull request that changes no file,
+fails the job and needs the owner's override (owner ruling, "option 2").
+`.github/CODEOWNERS` names the owner as the code owner of every file, so
+GitHub asks the owner for a review of every pull request. The `main-check`
+job has no earlier list to compare with, so it lists no difference.
 
 So a release, and a pull request that adds an entry, passes the required
 `marketplace-check` job when every rule other than the comparison passes. The
-owner reads the list of differences in the job summary before approving the
-merge: each line must be a change the pull request means to make. The
-entry-only step runs even when the checker fails, so the output also shows
-whether the pull request changes any other file. The `main-check` job runs the
-checker again on `main` after the merge.
+list of differences in the job summary shows what it changes: each line must
+be a change the pull request means to make. The entry-only step runs even when
+the checker fails, so the output also shows whether the pull request changes
+any other file. The `main-check` job runs the checker again on `main` after
+the merge.
+
+### Residual risk (owner ruling, "option 2")
+
+The owner ruled: "if the check is messed up, we should fix the check. for now
+option 2, and we'll revisit once the right checks are fixed." Option 2, as put
+to the owner: valid entry changes pass the required check; changes to the
+tools still need the owner's override.
+
+The risk the owner accepted with that ruling: anyone with write access to this
+repository can merge a pull request that changes only the list, this README
+and `SHA256SUMS` and passes every rule, without the owner's review. The check
+cannot tell whether a pinned commit is a release, or whether its folder passed
+the release gate. This repository does not claim that code-owner review stops
+such a merge: it does not record which branch-protection settings `main` has,
+and the "Require review from Code Owners" setting has not been tested on it.
+The owner reads the job summary of each entry change, before or after its
+merge. The ruling is to be revisited once the right checks are fixed.
+
+### Landing this change
+
+The change that brought in this check (pull request 31, with the commit that
+lists entry and README changes instead of refusing them) changes `tools/` and
+`.github/`. It lands as one pull request, which fails the entry-only step
+because it changes files other than the three, and which the owner merges once
+with the owner's override. It is not split into a change to the tools and a
+later change to the entries. After that merge, the `main-check` job runs the new checker
+on the merged list, README and `SHA256SUMS`; they pass it.
 
 The job judges a pull request against `main` as it was when the job started,
 and nothing starts it again when `main` changes. Updating the branch starts a
@@ -149,8 +178,8 @@ commit of the branch. The checker does not compare the order of the entries
 or the formatting of the file, so a pull request that only reorders the
 entries or reformats the list, with the checksums table and `SHA256SUMS` that
 match it, changes the digest of the list with a green job and an empty list
-of differences; only the owner's review ("Require review from Code Owners",
-below) stops its merge. The `main-check` job runs the same checker on `main`
+of differences; under the residual risk above, anyone with write access can
+merge it. The `main-check` job runs the same checker on `main`
 after each push to it, and fails when `main` holds a list, a checksums table
 or a `SHA256SUMS` that the checker refuses.
 
@@ -163,20 +192,14 @@ protection setting. The repository administrator must:
 - keep `main` the only branch whose `marketplace-check` result is accepted.
   The simple way is to delete every other branch and to allow no new one;
 - require the `marketplace-check` job on `main`;
-- turn on "Require a pull request before merging" for `main`, and under it
-  "Require review from Code Owners".
+- turn on "Require a pull request before merging" for `main`.
 
-GitHub's documentation says this of "Require review from Code Owners": a pull
-request that changes a file with a code owner is merged only after a code
-owner of that file has approved it. Here every file an entry-only pull request
-changes has a code owner: the list, this README and `SHA256SUMS`, beside the
-files under `.github/` and `tools/`. So with the setting, no pull request that
-pins a commit is merged without the owner's approval; the `marketplace-check`
-job judges the form, and lists every new or changed entry. Without the
-setting, `CODEOWNERS` only makes GitHub ask the owner for a review, and a
-pull request can be merged without that review. The setting has not been
-tested on this repository, and this repository does not record which settings
-`main` has.
+Under the owner's ruling ("option 2", above), a valid entry change passes the
+required check, and this repository relies on no other approval for it; a change to any other file fails
+the check and is merged only with the owner's override. `CODEOWNERS` makes
+GitHub ask the owner for a review, and this README does not claim that the
+review stops a merge. This repository does not record which settings `main`
+has, and none of them has been tested on it.
 
 The workflow also runs when a pull request is edited, so that a pull request
 whose base branch is changed to `main` is checked again, by the check of

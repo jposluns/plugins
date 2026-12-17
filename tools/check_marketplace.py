@@ -68,7 +68,10 @@ What it checks:
      base README must also hold one checksums block; when the README outside
      the block differs from the base README outside its block, that is not a
      problem: the checker prints the line "difference: README.md: the text
-     outside the checksums block differs from the base README".
+     outside the checksums block differs from the base README", then one
+     line "difference: README.md: removed line <text>" or "difference:
+     README.md: added line <text>" for each line outside the block that was
+     removed or added, the text shown as JSON as in rule 12.
      SHA256SUMS is the one line "<sha256>  .claude-plugin/marketplace.json".
      The checksums block and SHA256SUMS must match the file exactly.
   9. An entry holds only the fields name, description and source. Any other
@@ -100,7 +103,8 @@ What it checks:
      its name: a new entry lists each of its fields with old (none), a
      removed entry each of its fields with new (none), and a renamed entry is
      a removed entry and a new entry. Fields of a source, of owner and of
-     metadata are listed one by one (source.sha, owner.email). A new,
+     metadata are listed one by one (source.sha, owner.email); an object
+     with no field, {}, that was added or removed is listed as one line. A new,
      removed, renamed or changed entry and a changed field outside plugins
      are not problems: each entry of the file must still pass every other
      rule, and the owner reads the list before merging, because this checker
@@ -129,14 +133,15 @@ request can change the gate itself. It does not run "claude plugin
 validate". It compares fields as JSON values.
 
 Any failure to read a file counts as a problem. Every printed line is one
-line: a line break or other control character in a problem or a note is
-shown as a \\u escape, so a value from the file cannot start a line of its
+line: a line break or other control character in a path, a problem, a note,
+a difference or a checksums line is shown as a \\u escape, so a value from the file cannot start a line of its
 own (for example a false "difference: " line).
 Exit status: 0 when clean, 1 when there are problems, 2 for a usage error.
 """
 
 import argparse
 import contextlib
+import difflib
 import hashlib
 import io
 import json
@@ -451,7 +456,10 @@ def _leaf_differences(parts, value, base_value):
                 parts + [str(key)],
                 value.get(key, _ABSENT) if value_object else _ABSENT,
                 base_value.get(key, _ABSENT) if base_object else _ABSENT))
-        return found
+        if found:
+            return found
+        # The values differ but no field inside them does: an empty object {}
+        # was added or removed. List it as one difference.
     return [(_field_name(parts), _json_text(base_value), _json_text(value))]
 
 
@@ -662,7 +670,8 @@ def check_readme(text, block, base_text=None):
     """Return (problems, differences) of a README text against a checksums block.
 
     A README whose text outside the block differs from the base README's is
-    not a problem; it gives the one difference README_DIFFERENCE (rule 8).
+    not a problem; it gives the difference README_DIFFERENCE and then one
+    difference for each removed and each added line outside the block (rule 8).
     """
     parts = _split_readme(text)
     if parts is None:
@@ -679,7 +688,22 @@ def check_readme(text, block, base_text=None):
                             "compare with")
         elif (parts[0], parts[2]) != (base[0], base[2]):
             differences.append(README_DIFFERENCE)
+            differences.extend(_readme_line_differences(base[0] + base[2], parts[0] + parts[2]))
     return problems, differences
+
+
+def _readme_line_differences(base_lines, lines):
+    """Return one line for each README line removed or added outside the checksums block."""
+    found = []
+    matcher = difflib.SequenceMatcher(None, base_lines, lines, autojunk=False)
+    for tag, base_start, base_end, start, end in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        found.extend("README.md: removed line {}".format(_json_text(line))
+                     for line in base_lines[base_start:base_end])
+        found.extend("README.md: added line {}".format(_json_text(line))
+                     for line in lines[start:end])
+    return found
 
 
 def check_sums(body, raw):
@@ -733,7 +757,7 @@ def check_checksums(raw, readme=None, readme_base=None, sums_file=None):
     return problems, differences
 
 
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 def _one_line(text):
@@ -748,7 +772,7 @@ def _one_line(text):
 def run_check(path, out=None, readme=None, readme_base=None, sums_file=None,
               print_checksums=False, base=None):
     out = out or sys.stdout
-    print("check_marketplace: {}".format(path), file=out)
+    print("check_marketplace: {}".format(_one_line(path)), file=out)
     compared, differences = (), []
     try:
         with open(path, "rb") as handle:
@@ -785,9 +809,9 @@ def run_check(path, out=None, readme=None, readme_base=None, sums_file=None,
     if print_checksums:
         print("checksums block for README.md:", file=out)
         for line in checksum_block(raw):
-            print(line, file=out)
+            print(_one_line(line), file=out)
         print("line for SHA256SUMS:", file=out)
-        print(sums_line(raw), end="", file=out)
+        print(_one_line(sums_line(raw)[:-1]), file=out)
     return 0
 
 
@@ -1133,6 +1157,18 @@ def self_test():
            ['outside plugins, field description, old "Test list.", new "Other."',
             'outside plugins, field metadata.version, old (none), new "2"',
             'outside plugins, field owner.email, old (none), new "jeff@posluns.ca"'])
+    no_metadata = _doc(_entry("alpha"), _entry("beta"))
+    no_metadata.pop("metadata", None)
+    empty_metadata = _doc(_entry("alpha"), _entry("beta"))
+    empty_metadata["metadata"] = {}
+    listed("an added empty metadata object", empty_metadata, no_metadata,
+           ["outside plugins, field metadata, old (none), new {}"])
+    listed("a removed empty metadata object", no_metadata, empty_metadata,
+           ["outside plugins, field metadata, old {}, new (none)"])
+    nested = _doc(_entry("alpha"), _entry("beta"))
+    nested["metadata"] = {"version": "1"}
+    listed("an empty metadata object that replaced one with fields", empty_metadata, nested,
+           ["outside plugins, field metadata.version, old \"1\", new (none)"])
     document = _doc(_entry("alpha"), _entry("beta"))
     document["metadata"] = {"version": "1"}
     numeric = _doc(_entry("alpha"), _entry("beta"))
@@ -1216,7 +1252,17 @@ def self_test():
         record("command line passes a README that differs from its base outside the block, "
                "and prints that the README text changed",
                got == 0 and (DIFFERENCE_PREFIX + README_DIFFERENCE + "\n") in text
-               and "1 difference(s) from the base" in text, text)
+               and '\ndifference: README.md: removed line "# Other"\n' in text
+               and '\ndifference: README.md: added line "# T"\n' in text
+               and '\ndifference: README.md: added line "End."\n' in text
+               and "5 difference(s) from the base" in text, text)
+        base_readme.write_text("# T\n\n" + "\n".join(block) + "\n\nEnd.\n<b>`x`</b> & y\n",
+                               encoding="utf-8")
+        got, text = call(files + ["--readme-base", str(base_readme)])
+        record("command line lists a removed README line with ` < > & escaped",
+               got == 0 and '\ndifference: README.md: removed line '
+               '"\\u003cb\\u003e\\u0060x\\u0060\\u003c/b\\u003e \\u0026 y"\n' in text
+               and "2 difference(s) from the base" in text, text)
         no_block = folder / "no-block.md"
         no_block.write_text("# Other\n", encoding="utf-8")
         got, text = call(files + ["--readme-base", str(no_block)])

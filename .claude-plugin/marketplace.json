@@ -44,6 +44,16 @@
         "path": "plugin/aiqt",
         "sha": "d05eff1538e2fb4035f4a6cf9e6ae58c5aa9c899"
       }
+    },
+    {
+      "name": "aiqt-hooks",
+      "description": "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/jposluns/guardrails.git",
+        "path": "plugin/aiqt-hooks",
+        "sha": "3d00554e7581650ba80d83134f63d49ef7e3808e"
+      }
     }
   ]
 }

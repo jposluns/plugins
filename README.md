@@ -238,11 +238,12 @@ and commit of each plugin, as they are at this commit.
 <!-- checksums:begin -->
 | Source | What it is | Pin |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `1c251b9328ae187ba7bc387bcdee761edfff3c50d6a3bb8bd9fdadf9befb02f8` |
+| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `81b39ffb75486498271968ce812a71785c0837e59567175c5ee1093789ebd4b7` |
 | `jposluns/secureconfig`, folder `plugin` | the `secureconfig` plugin | commit `1dbaa49ecca11cf4103a564b11a7833b29912b3b` |
 | `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `bea6c9c94d0bd678771cb01d34ef0c70b95e46d3` |
 | `jposluns/cleanlanguage`, folder `cleanlanguage` | the `cleanlanguage` plugin | commit `82d4838b58b3e868aeb3ff303c2e8f91d1918500` |
 | `jposluns/guardrails`, folder `plugin/aiqt` | the `aiqt` plugin | commit `d05eff1538e2fb4035f4a6cf9e6ae58c5aa9c899` |
+| `jposluns/guardrails`, folder `plugin/aiqt-hooks` | the `aiqt-hooks` plugin | commit `3d00554e7581650ba80d83134f63d49ef7e3808e` |
 <!-- checksums:end -->
 
 The table and `SHA256SUMS` are in this repository, beside the list. They show

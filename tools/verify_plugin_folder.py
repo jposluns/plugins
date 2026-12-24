@@ -964,16 +964,22 @@ def self_test():
     if shutil.which("git") is None:
         print("self-test: git is not installed; the gate cannot be tested")
         return 1
-    env = dict(os.environ, GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="",
-               GIT_COMMITTER_NAME="test", GIT_COMMITTER_EMAIL="",
-               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    def git_helper():
+        """A git runner for the fixtures that takes no GIT_* variable from the caller, so
+        that an inherited GIT_DIR or the like cannot turn it on the caller's repository."""
+        env = _clean_env()
+        env.update(GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="",
+                   GIT_COMMITTER_NAME="test", GIT_COMMITTER_EMAIL="")
 
-    def git(repo, *arguments):
-        return subprocess.run(["git", "-C", str(repo), "-c", "core.autocrlf=false",
-                               "-c", "init.defaultBranch=main"] + list(arguments),
-                              check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              env=env, timeout=60).stdout.decode().strip()
+        def run_git(repo, *arguments):
+            return subprocess.run(["git", "-C", str(repo), "-c", "core.autocrlf=false",
+                                   "-c", "init.defaultBranch=main"] + list(arguments),
+                                  check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  env=env, timeout=60).stdout.decode().strip()
 
+        return run_git
+
+    git = git_helper()
     saved = {key: os.environ.get(key) for key in ("GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL")}
     os.environ.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     try:
@@ -1550,6 +1556,7 @@ def self_test():
             # A clean client checkout, whatever the caller's git settings are.
             hostile = scratch / "hostile.gitconfig"
             hostile.write_text("[core]\n\tautocrlf = true\n\tfileMode = false\n", encoding="utf-8")
+            caller_git_dir = os.environ.get("GIT_DIR")
             os.environ.update(GIT_CONFIG_GLOBAL=str(hostile),
                               GIT_DIR=str(scratch / "nowhere"))
             try:
@@ -1557,7 +1564,10 @@ def self_test():
                        top_sha)
             finally:
                 os.environ.update(GIT_CONFIG_GLOBAL=os.devnull)
-                os.environ.pop("GIT_DIR", None)
+                if caller_git_dir is None:
+                    os.environ.pop("GIT_DIR", None)
+                else:
+                    os.environ["GIT_DIR"] = caller_git_dir
             git(checkout, "config", "core.fileMode", "false")
             (checkout / "plugin" / "bin" / "run.sh").chmod(0o644)
             fails("a lost executable bit hidden by core.fileMode=false", "not clean",
@@ -1574,6 +1584,46 @@ def self_test():
             git(checkout, "update-index", "--no-assume-unchanged", "plugin/notes.txt")
             git(checkout, "checkout", "-q", "--", "plugin/notes.txt")
             passes("the checkout once restored again", top_zip, top_sha)
+
+            # The fixtures' own git calls ignore the caller's git variables. The
+            # victim repository is inside the scratch folder.
+            victim, bystander = scratch / "victim", scratch / "bystander"
+            for repo in (victim, bystander):
+                repo.mkdir()
+                git(repo, "init", "-q")
+            (victim / "kept.txt").write_bytes(b"kept\n")
+            git(victim, "add", "-A")
+            git(victim, "commit", "-q", "-m", "kept")
+            (victim / "unstaged.txt").write_bytes(b"not added\n")
+
+            def victim_state():
+                return (git(victim, "rev-parse", "HEAD"),
+                        git(victim, "rev-list", "--count", "HEAD"),
+                        (victim / ".git" / "index").read_bytes())
+
+            before = victim_state()
+            inherited = {"GIT_DIR": str(victim / ".git"), "GIT_WORK_TREE": str(victim),
+                         "GIT_INDEX_FILE": str(victim / ".git" / "index")}
+            previous = {key: os.environ.get(key) for key in inherited}
+            os.environ.update(inherited)
+            try:
+                # A helper made now, as one is when the self-test starts inside a hook.
+                hooked_git = git_helper()
+                (bystander / "new.txt").write_bytes(b"new\n")
+                hooked_git(bystander, "add", "-A")
+                hooked_git(bystander, "commit", "-q", "--allow-empty", "-m", "new")
+            finally:
+                for key, value in previous.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
+            after = victim_state()
+            record("the fixtures' git calls ignore an inherited GIT_DIR, GIT_WORK_TREE and "
+                   "GIT_INDEX_FILE", after == before
+                   and git(bystander, "ls-files") == "new.txt",
+                   "victim HEAD {} -> {}, commits {} -> {}, index changed: {}".format(
+                       before[0], after[0], before[1], after[1], before[2] != after[2]))
 
             # Filters and colliding names in the commit.
             for number, (name, fragment, files) in enumerate((

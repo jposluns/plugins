@@ -238,8 +238,8 @@ and commit of each plugin, as they are at this commit.
 <!-- checksums:begin -->
 | Source | What it is | Pin |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `773971e71373ceda418a2c7f245843c2f42b096a937487f95c25e336f5321229` |
-| `jposluns/secureconfig`, folder `plugin` | the `secureconfig` plugin | commit `1dbaa49ecca11cf4103a564b11a7833b29912b3b` |
+| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `71b30d00ff2d7d5502b554935ba131259ce6a853f187662fecc3157385d71a51` |
+| `jposluns/secureconfig`, folder `plugin` | the `secureconfig` plugin | commit `33e02f31da71c1c7b2477be5646bb2f9b07a9a9b` |
 | `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `2e7d05c822f55a315916eb0617beef7ab9b7fa03` |
 | `jposluns/cleanlanguage`, folder `cleanlanguage` | the `cleanlanguage` plugin | commit `82d4838b58b3e868aeb3ff303c2e8f91d1918500` |
 | `jposluns/guardrails`, folder `plugin/aiqt` | the `aiqt` plugin | commit `01c8e712d349bd44b06aae3bb81d04f705bec1fb` |

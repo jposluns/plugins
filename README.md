@@ -238,9 +238,9 @@ and commit of each plugin, as they are at this commit.
 <!-- checksums:begin -->
 | Source | What it is | Pin |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `71b30d00ff2d7d5502b554935ba131259ce6a853f187662fecc3157385d71a51` |
+| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `c432fe06ed77e5519a99f3779072f76c56225e417bc24c55ee2ad119cfd9299c` |
 | `jposluns/secureconfig`, folder `plugin` | the `secureconfig` plugin | commit `33e02f31da71c1c7b2477be5646bb2f9b07a9a9b` |
-| `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `2e7d05c822f55a315916eb0617beef7ab9b7fa03` |
+| `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `732ac20a0abf233d1f6fbe6432ec63cd6c460fc1` |
 | `jposluns/cleanlanguage`, folder `cleanlanguage` | the `cleanlanguage` plugin | commit `82d4838b58b3e868aeb3ff303c2e8f91d1918500` |
 | `jposluns/guardrails`, folder `plugin/aiqt` | the `aiqt` plugin | commit `01c8e712d349bd44b06aae3bb81d04f705bec1fb` |
 <!-- checksums:end -->
@@ -294,7 +294,7 @@ list named then. The list then held no entry of the `guardrails` project, so
 no zip of it is named here:
 
 - SecureConfig 1.1.2: https://secureconfig.ai/downloads/secureconfig-plugin-1.1.2.zip
-- AuditThis 2.27.0: https://auditthis.ai/downloads/auditthis-plugin-2.27.0.zip
+- AuditThis 2.28.0: https://auditthis.ai/downloads/auditthis-plugin-2.28.0.zip
 - CleanLanguage 1.0.18: https://cleanlanguage.ai/downloads/cleanlanguage-plugin-1.0.18.zip
 
 The hashes list holds digests under `release` rows; this repository does not

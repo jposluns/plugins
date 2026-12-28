@@ -255,20 +255,9 @@ both, and the `marketplace-check` job fails when either does not match the list.
 
 ## Other ways to install
 
-Each project also publishes its plugin as a release zip, outside this list.
-This repository does not check where each project publishes the zip of the
-release pinned above. Before the move to
-pinned folders, this list named zips of the three projects then in the list,
-which show where those projects published their zips at that time. The
-SecureConfig and CleanLanguage lines below are the zips the list named then,
-each of a release older than the one now pinned. The AuditThis line names the
-zip of the release pinned above, in the same download folder as the zip the
-list named then. The list then held no entry of the `guardrails` project, so
-no zip of it is named here:
-
-- SecureConfig 1.1.2: https://secureconfig.ai/downloads/secureconfig-plugin-1.1.2.zip
-- AuditThis 2.28.0: https://auditthis.ai/downloads/auditthis-plugin-2.28.0.zip
-- CleanLanguage 1.0.18: https://cleanlanguage.ai/downloads/cleanlanguage-plugin-1.0.18.zip
+Each project also publishes its plugin as a release zip on its own site, under
+`/downloads/`, outside this list. This repository does not check those zips or
+where they stand.
 
 The hashes list holds digests under `release` rows; this repository does not
 show that a row exists for each release (see "Checksums"). What a digest covers

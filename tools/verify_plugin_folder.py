@@ -115,6 +115,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -146,10 +147,12 @@ def _load_checker():
 
 
 def _clean_env():
-    """The environment for every git call: no caller GIT_* variable, no system or global config."""
+    """The environment for every git call: no caller GIT_* variable, no system or global config,
+    no fetch of a missing object and no replace ref."""
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
-               GIT_OPTIONAL_LOCKS="0", GIT_ALLOW_PROTOCOL="file")
+               GIT_OPTIONAL_LOCKS="0", GIT_ALLOW_PROTOCOL="file", GIT_NO_LAZY_FETCH="1",
+               GIT_NO_REPLACE_OBJECTS="1")
     return env
 
 
@@ -831,6 +834,10 @@ def verify(marketplace, name, checkout, zip_path, zip_sha256, layout="auto", out
 
 
 def main(argv=None):
+    # When the caller ignores SIGCHLD, subprocess reports 0 for a git call that
+    # failed. Windows has no SIGCHLD.
+    if hasattr(signal, "SIGCHLD"):
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     parser = argparse.ArgumentParser(
         description="Prove that a marketplace entry's pinned folder equals its release zip. "
                     "Run it from a clone of main of jposluns/plugins, passing the pull "
@@ -1061,6 +1068,44 @@ def self_test():
             got, text = run(top_zip, top_sha, repo=hooked)
             record("a required filter driver, emptied, fails the gate closed",
                    got == 1 and "FAIL" in text and not any(ran.iterdir()), text)
+            # The same failing git status, in a gate whose caller ignores
+            # SIGCHLD (an ignored signal stays ignored across exec).
+            if hasattr(signal, "SIGCHLD"):
+                ignoring = ("import os, signal, sys; "
+                            "signal.signal(signal.SIGCHLD, signal.SIG_IGN); "
+                            "os.execv(sys.executable, [sys.executable] + sys.argv[1:])")
+                done = subprocess.run(
+                    [sys.executable, "-I", "-B", "-c", ignoring, "-I", "-B",
+                     str(Path(__file__).resolve()), "--marketplace", str(market), "--entry",
+                     "alpha", "--checkout", str(hooked), "--zip", str(top_zip),
+                     "--zip-sha256", top_sha],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=GIT_TIMEOUT,
+                    check=False)
+                text = done.stdout.decode("utf-8", "replace")
+                record("a failed git call fails the gate when the caller ignores SIGCHLD",
+                       done.returncode == 1 and "status" in text and " failed: " in text, text)
+            # A replace ref in the checkout makes another commit's files, in the
+            # work tree and the index, look like the pinned commit's.
+            replaced = scratch / "replaced"
+            git(scratch, "clone", "-q", "--no-local", str(origin), str(replaced))
+            git(replaced, "checkout", "-q", "--detach", sha)
+            git(replaced, "read-tree", "-u", "--reset", later)
+            git(replaced, "replace", sha, later)
+            fails("a checkout of another commit's files behind a replace ref", "not clean",
+                  top_zip, top_sha, repo=replaced)
+            # A partial clone without the commit's trees: a lazy fetch would run
+            # the upload-pack command that the checkout's config names.
+            git(origin, "config", "uploadpack.allowFilter", "true")
+            lazy = scratch / "lazy"
+            git(scratch, "clone", "-q", "--no-local", "--no-checkout", "--filter=tree:0",
+                str(origin), str(lazy))
+            git(lazy, "update-ref", "--no-deref", "HEAD", sha)
+            git(lazy, "config", "remote.origin.uploadpack",
+                "touch '{}'; git-upload-pack".format(ran / "uploadpack"))
+            got, text = run(top_zip, top_sha, repo=lazy)
+            record("a missing object is not fetched and fails the gate", got == 1
+                   and "status" in text and " failed: " in text and not any(ran.iterdir()),
+                   "ran {}: {}".format(sorted(item.name for item in ran.iterdir()), text))
             fails("a top-folder zip read as root", "only in the zip: plugin/notes.txt",
                   top_zip, top_sha, "root")
             fails("a wrong zip sha256", "not the expected", top_zip, "0" * 64)

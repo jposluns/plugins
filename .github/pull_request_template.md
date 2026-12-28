@@ -36,7 +36,7 @@ list of differences is too long for the job summary, the summary says how
 many lines were left out and the job fails. Under the owner's ruling
 ("option 2"), anyone with write access can merge a pull request that passes,
 including one that changes only the text of `README.md` and no entry; see
-"Residual risk" in the README.
+"Residual risk" in `docs/checks.md`.
 
 - [ ] Only one or more of `.claude-plugin/marketplace.json`, `README.md` and
       `SHA256SUMS` changed, and no other file. The checksums table in `README.md` and the `SHA256SUMS` line
@@ -82,5 +82,5 @@ wait for the owner.
 
 After the merge, the owner adds the `jposluns-plugins` row for the merged
 marketplace file to https://posluns.dev/hashes.txt by hand (see "Checksums" in
-the README). That row is not part of this pull request, and no check enforces
+`docs/checks.md`). That row is not part of this pull request, and no check enforces
 it.

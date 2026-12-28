@@ -2,7 +2,7 @@
 # file, the three files an entry-only pull request changes and any file added
 # later. This file makes GitHub ask the owner for a review. It does not make
 # that review a condition of a merge, and this repository does not rely on it
-# to stop one (see "Residual risk" in the README).
+# to stop one (see "Residual risk" in docs/checks.md).
 # An entry-only pull request changes one or more of
 # .claude-plugin/marketplace.json, README.md and SHA256SUMS and no other file.
 # The marketplace-check job judges its form: a new, removed, renamed or

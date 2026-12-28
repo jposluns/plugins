@@ -182,7 +182,7 @@ OWNER_FIELDS_PROBLEM = '"owner" holds only name, email and url'
 # Rule 11: the project of each entry whose name is not the project's name, by
 # entry name. The repository of an entry is jposluns/<project>. Being part of
 # this file, it changes only in a reviewed change to the checker. Rule 11 of
-# the docstring and README.md state these mappings one by one, and the
+# the docstring and docs/checks.md state these mappings one by one, and the
 # self-test fails when the table holds any other.
 ENTRY_PROJECTS = {"opf": "opfiles", "aiqt": "guardrails", "aiqt-hooks": "guardrails"}
 OWNERS_PROBLEM = ("{} of this list {} to the project {} (ENTRY_PROJECTS), so an entry named {} "

@@ -2,7 +2,7 @@
 
 This page is for whoever maintains the list. In the sections below, "this
 README" means the [README](../README.md) of this repository, which holds the
-checksums table, and "pinned above" means pinned in that table.
+checksums table.
 
 ## Plugins
 
@@ -10,7 +10,8 @@ The checksums table under "Checksums" in the README names every plugin in the
 list. The `marketplace-check` job keeps that table equal to the list. The table
 of projects in the README is a guide to the projects; no check compares it with
 the list. The name of a plugin in the checksums table is the name in the
-install lines of the README.
+install lines of the README. OpenAI's workspace import reads
+`.claude-plugin/marketplace.json`.
 
 Every entry is a `git-subdir` source: a folder of
 `https://github.com/jposluns/<project>.git` pinned to a full 40-character
@@ -197,7 +198,7 @@ protection setting. The repository administrator must:
 Under the owner's ruling ("option 2", above), a valid entry change passes the
 required check, and this repository relies on no other approval for it; a change to any other file fails
 the check and is merged only with the owner's override. `CODEOWNERS` makes
-GitHub ask the owner for a review, and this README does not claim that the
+GitHub ask the owner for a review, and this page does not claim that the
 review stops a merge. This repository does not record which settings `main`
 has, and none of them has been tested on it.
 
@@ -245,18 +246,29 @@ A marketplace file whose SHA-256 is on a `jposluns-plugins` row is the file
 that the owner recorded for the commit shown. A file whose SHA-256 is on no row
 is not confirmed by that list.
 
-To check the marketplace file in a checkout, run `sha256sum --check SHA256SUMS`
-from the repository root. Then look for a `jposluns-plugins` row with the same
-digest.
+To check the marketplace file, clone the repository and compare the file with
+its checksum:
+
+    git clone -c core.autocrlf=false https://github.com/jposluns/plugins.git
+    cd plugins
+    sha256sum --check SHA256SUMS
+
+The setting keeps the line endings of the file as they are in the repository;
+with `core.autocrlf=true` (the Git for Windows default) the check fails. Then
+look for a `jposluns-plugins` row with the same digest.
 
 Whoever changes the list updates the table and `SHA256SUMS` in the same pull
 request, and the job summary lists the change. `python3 -I -B tools/check_marketplace.py --print-checksums` prints
 both, and the `marketplace-check` job fails when either does not match the list.
+When a plugin is added, removed or renamed, also update the count, the projects
+table, the install lines and the "Use it" table in the README; no check
+compares them.
 
 ## Other ways to install
 
-Each project also publishes its plugin as a release zip on its own site, under
-`/downloads/`, outside this list. This repository does not check those zips or
+SecureConfig, AuditThis and CleanLanguage also publish their plugin as a
+release zip, each on its own site, under `/downloads/`, outside this list. The
+`aiqt` plugin has no release zip. This repository does not check those zips or
 where they stand.
 
 The hashes list holds digests under `release` rows; this repository does not
@@ -266,7 +278,7 @@ For some it is the SHA-256 of the release's `SHA256SUMS` file, which lists the
 hash of every release file. The head of the list says what each project's
 digest covers.
 
-The projects reported that the folder at each pinned commit equals that
+These three projects reported that the folder at their pinned commit equals that
 release's zip. `tools/verify_plugin_folder.py` makes that comparison (file
 list, executable bits and bytes); this repository holds no record of a run of
 it on these releases. The gate accepts only a zip of the plain form its

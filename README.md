@@ -39,7 +39,8 @@ Type these commands in a Claude Code session, one at a time.
        /plugin install secureconfig@jposluns
        /plugin install auditthis@jposluns
 
-3. Start a new session.
+3. If the plugin's details open, finish the install there. Then start a new
+   session.
 
 From your shell, the same commands start with `claude plugin` instead of
 `/plugin`.
@@ -59,11 +60,11 @@ repository `jposluns/plugins`.
 ## Check a download
 
 Each plugin in the list is a folder of its project's public GitHub repository,
-pinned to a full release commit. To check your copy of the list:
+pinned to a full commit. To check the list in this repository:
 
 1. Get the repository and compare the file with its checksum:
 
-       git clone https://github.com/jposluns/plugins.git
+       git clone -c core.autocrlf=false https://github.com/jposluns/plugins.git
        cd plugins
        sha256sum --check SHA256SUMS
 
@@ -71,11 +72,11 @@ pinned to a full release commit. To check your copy of the list:
 
 2. Look for the same digest in a `jposluns-plugins` row at
    https://posluns.dev/hashes.txt, which is published apart from this
-   repository.
+   repository. A row can follow a little later than a change of the list.
 
-Each project with a plugin here also publishes it as a release zip. To check a
-zip, look for its `release` row in the same hashes list. The head of that list
-says what each project's digest covers.
+SecureConfig, AuditThis and CleanLanguage also publish their plugin as a
+release zip. To check a zip, look for its `release` row in the same hashes
+list. The head of that list says what each project's digest covers.
 
 ## Checksums
 
@@ -103,6 +104,12 @@ To report a security vulnerability in any of the projects or sites, email
 jeff@posluns.ca, encrypted if you wish with the OpenPGP key at
 https://posluns.ca/security/pgp-key.txt. The policy, with what to expect, is at
 https://posluns.ca/security/.
+
+## What these projects do not claim
+
+These projects help you assess, verify, find, remediate and demonstrate. None of
+them makes a solution or an organization compliant, secure or complete, and none
+replaces a certification, an attestation or legal advice.
 
 ## More from Jeff Posluns
 

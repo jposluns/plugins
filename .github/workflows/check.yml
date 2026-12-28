@@ -14,13 +14,13 @@ name: Marketplace check
 # A marketplace-check result is for the base branch as it was when the run
 # started. Nothing in this file starts a new run when the base branch moves.
 # The branch protection of main must therefore require this check together
-# with "Require branches to be up to date before merging" (see the README).
+# with "Require branches to be up to date before merging" (see docs/checks.md).
 # Owner ruling ("option 2"): a pull request that changes one or more of
 # .claude-plugin/marketplace.json, README.md and SHA256SUMS and no other file
 # passes this check when it passes every rule; the check lists each difference
 # from main in the job summary. A change to any other file, the tools and this
 # workflow included, fails the check and needs the owner's override. Anyone
-# with write access can merge a pull request that passes (see the README).
+# with write access can merge a pull request that passes (see docs/checks.md).
 #
 # The "edited" type is in the list for a pull request whose base branch is
 # changed: the run then starts again, with the workflow and the checker of the
@@ -28,7 +28,7 @@ name: Marketplace check
 # been tested on this repository. "edited" also starts a run when only the
 # title or the text of the pull request changes; that run repeats the check.
 # A branch other than main can hold an older check, so main must be the only
-# branch whose marketplace-check result is accepted (see the README).
+# branch whose marketplace-check result is accepted (see docs/checks.md).
 #
 # The main-check job runs on a push to main. It runs main's own checker on
 # main's own files. It cannot stop a merge; it shows a main that its own
@@ -186,7 +186,7 @@ jobs:
       # A pull request passes this step when it changes one or more of
       # .claude-plugin/marketplace.json, README.md and SHA256SUMS and no other
       # file. A change to any other file, or a pull request that changes no
-      # file, fails this step and needs the owner's override (see the README).
+      # file, fails this step and needs the owner's override (see docs/checks.md).
       # It runs even when the step above fails, so that its output shows which
       # files the pull request changes.
       - name: Entry-only check

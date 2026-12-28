@@ -68,7 +68,8 @@ pinned to a full commit. To check the list in this repository:
        cd plugins
        sha256sum --check SHA256SUMS
 
-   The answer is `.claude-plugin/marketplace.json: OK`.
+   The answer is `.claude-plugin/marketplace.json: OK`. If `sha256sum` is not
+   found, as on some Macs, write `shasum -a 256 -c SHA256SUMS` in its place.
 
 2. Look for the same digest in a `jposluns-plugins` row at
    https://posluns.dev/hashes.txt, which is published apart from this

@@ -253,6 +253,7 @@ its checksum:
     cd plugins
     sha256sum --check SHA256SUMS
 
+Where `sha256sum` is not found, `shasum -a 256 -c SHA256SUMS` does the same.
 The setting keeps the line endings of the file as they are in the repository;
 with `core.autocrlf=true` (the Git for Windows default) the check fails. Then
 look for a `jposluns-plugins` row with the same digest.

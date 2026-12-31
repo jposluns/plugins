@@ -52,7 +52,7 @@ repository `jposluns/plugins`.
 
 | Plugin | When to use it | First step |
 |---|---|---|
-| `aiqt` | Once, at the start of a project | Start a session: the plugin loads the core rules by itself. It needs a recent Python 3, at the version its [install page](https://aiqt.ai/install/) states |
+| `aiqt` | Once, at the start of a project | Start a session: the plugin loads the core rules by itself. It needs Python 3.14 or newer; see its [install page](https://aiqt.ai/install/) |
 | `cleanlanguage` | When the assistant writes prose people rely on | Ask your assistant to draft, rewrite, proofread, adapt, or audit a text |
 | `secureconfig` | At each deployment or change of a service | Submit the [audit prompt](https://secureconfig.ai/use/): it audits first, lists the gaps, and waits for your approval before it changes anything |
 | `auditthis` | Before a release, a handover, or an assurance request | Ask "Plan an assessment of this project with auditthis", answer its questions, review the plan, then run the [audit prompt](https://auditthis.ai/prompts/audit/) |
@@ -79,6 +79,11 @@ SecureConfig, AuditThis and CleanLanguage also publish their plugin as a
 release zip. To check a zip, look for its `release` row in the same hashes
 list. The head of that list says what each project's digest covers.
 
+A missing row is not a mismatch. If a checksum does not match, do not install
+from that copy. Check first what the digest covers, then get a fresh copy and
+compare again. If it still does not match, do not use it, and report it
+privately, by email or with the private form; see [Help](#help).
+
 ## Checksums
 
 The table gives the SHA-256 of the marketplace file and the repository, folder
@@ -100,11 +105,20 @@ lands](docs/checks.md).
 ## Help
 
 [Open an issue](https://github.com/jposluns/plugins/issues) in this repository.
+Issues are public, so leave out anything private.
+
+Changes from others are welcome as pull requests, except to the three files of
+the list, `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS`: for
+those, open an issue with your idea. The check `marketplace-check` fails by
+design on a pull request that changes any other file; the lead maintainer
+decides. An accepted pull request is merged here on GitHub, so your name stays
+on it.
 
 To report a security vulnerability in any of the projects or sites, email
 jeff@posluns.ca, encrypted if you wish with the OpenPGP key at
-https://posluns.ca/security/pgp-key.txt. The policy, with what to expect, is at
-https://posluns.ca/security/.
+https://posluns.ca/security/pgp-key.txt. For this repository you can also use
+GitHub's [private report form](https://github.com/jposluns/plugins/security/advisories/new).
+The policy, with what to expect, is at https://posluns.ca/security/.
 
 ## What these projects do not claim
 

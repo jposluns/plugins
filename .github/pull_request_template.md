@@ -8,9 +8,8 @@
 A change to `tools/`, `.github/` or any file other than
 `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS` fails the
 required `marketplace-check` job and lands only with the owner's override.
-The change that brought in this check (pull request 31, with the commit that
-lists entry changes instead of refusing them) lands as one pull request of
-that kind, which the owner merges once with the override; it is not split.
+If the required check is passed over, the lead maintainer writes here who
+looked, at what, and why:
 
 Plugin name:
 Repository (`https://github.com/jposluns/<project>.git`):

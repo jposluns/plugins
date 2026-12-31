@@ -270,11 +270,10 @@ def _check_names(files, where, folders=()):
 
 def load_entry(marketplace, name):
     """Return the source of the entry NAME, after every marketplace rule (step 2)."""
-    try:
-        raw = Path(marketplace).read_bytes()
-    except OSError as error:
-        raise GateError("could not read {}: {}".format(marketplace, error)) from None
     checker = _load_checker()
+    raw, problem = checker._read_small(marketplace, "the marketplace list")
+    if problem:
+        raise GateError(problem)
     document, problem = checker._parse_json(raw)
     if problem:
         raise GateError("{}: {}".format(marketplace, problem))
@@ -1582,6 +1581,10 @@ def self_test():
             document["plugins"][0]["hooks"] = {}
             market.write_text(json.dumps(document), encoding="utf-8")
             fails("an entry with fields of its own", "does not pass the marketplace rules",
+                  top_zip, top_sha)
+            # The list is read only up to the checker's size limit.
+            market.write_text(good + " " * (1024 * 1024), encoding="utf-8")
+            fails("a marketplace list over the size limit", "the marketplace list: ",
                   top_zip, top_sha)
             market.write_text(good, encoding="utf-8")
             # source.path follows the portable-name rules of zip members (round-3 review).

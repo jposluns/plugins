@@ -1,0 +1,15 @@
+# Keys and logins never belong in this repository.
+.env
+.env.*
+.netrc
+.npmrc
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ecdsa*
+id_ed25519*
+
+# Python
+__pycache__/

@@ -39,12 +39,13 @@ risk" below.
 ## What is checked
 
 Every pull request runs the `marketplace-check` job. The job takes its workflow
-and `tools/check_marketplace.py` from the base branch, never from the pull
-request. It reads the pull request's `.claude-plugin/marketplace.json`,
-`README.md` and `SHA256SUMS` as data and runs no file from the pull request.
-The checker checks that:
+and `tools/check_marketplace.py` from `main`, never from the pull request. It
+reads the pull request's `.claude-plugin/marketplace.json`, `README.md` and
+`SHA256SUMS` as data and runs no file from the pull request. The checker checks
+that:
 
-- the list is valid, the marketplace name is `jposluns`, the owner name is
+- the list is valid, its objects and arrays are nested at most 20 levels deep,
+  the marketplace name is `jposluns`, the owner name is
   `Jeff Posluns`, and each plugin name is used once;
 - the top level of the list holds only `name`, `owner`, `description`,
   `metadata` and `plugins`, `owner` holds only `name`, `email` and `url`, and
@@ -153,28 +154,32 @@ owner's review. That includes a pull request that changes only the text of
 this README and no entry: the entry-only step accepts any of the three files
 alone, so such a pull request passes the required check too. The check
 cannot tell whether a pinned commit is a release, or whether its folder passed
-the release gate. This repository does not claim that code-owner review stops
-such a merge: it does not record which branch-protection settings `main` has,
-and the "Require review from Code Owners" setting has not been tested on it.
+the release gate. Code-owner review does not stop such a merge: the settings of
+`main` ask for no approval, except in the Copilot case under "Settings of
+`main`".
 The job lists each difference in its job summary for whoever reviews the pull
 request; nothing in this repository makes anyone read it. The ruling is to be
 revisited once the right checks are fixed.
 
-### Landing this change
+### How a change lands
 
-The change that brought in this check (pull request 31, with the commit that
-lists entry and README changes instead of refusing them) changes `tools/` and
-`.github/`. It lands as one pull request, which fails the entry-only step
-because it changes files other than the three, and which the owner merges once
-with the owner's override. It is not split into a change to the tools and a
-later change to the entries. After that merge, the `main-check` job runs the new checker
-on the merged list, README and `SHA256SUMS`; they pass it.
+This check landed with pull request 31 on 16 December 2026. That pull request
+changed `tools/` and `.github/`, so it failed the entry-only step, and the owner
+merged it with the override. Every later change to a file other than the three
+lands in the same way.
+
+Three rules of the owner, from 31 December 2026:
+
+- a pull request that adds a plugin or moves it to a new version holds the full
+  output of the folder check;
+- when the required check is passed over, one written line in the pull request
+  says who looked, at what, and why;
+- the history of this repository is changed only for legal or privacy reasons.
 
 The job judges a pull request against `main` as it was when the job started,
 and nothing starts it again when `main` changes. Updating the branch starts a
-new run. Branch protection enforces that the branch is up to date when `main`
-requires the `marketplace-check` job together with "Require branches to be up
-to date before merging". Each run writes its own job summary, which lists the
+new run. The settings of `main` require the `marketplace-check` job on a branch
+that is up to date. Each run writes its own job summary, which lists the
 differences of the commit that run checked. The checker does not compare the
 order of the entries or the formatting of the file, so a pull request that only reorders the
 entries or reformats the list, with the checksums table and `SHA256SUMS` that
@@ -184,31 +189,48 @@ merge it. The `main-check` job runs the same checker on `main`
 after each push to it, and fails when `main` holds a list, a checksums table
 or a `SHA256SUMS` that the checker refuses.
 
-The job takes its workflow and checker from the base branch of the pull
-request. A branch other than `main` can hold an older check, so a pull request
-against such a branch can pass a check that `main` would fail. Nothing in this
-repository can stop that, and no file in this repository turns on a branch
-protection setting. The repository administrator must:
+Since 8 December 2025, GitHub takes the workflow file and the checkout of a
+`pull_request_target` run always from the default branch, here `main`, whatever
+the base branch of the pull request is
+([GitHub changelog, 7 November 2025](https://github.blog/changelog/2025-11-07-actions-pull_request_target-and-environment-branch-protections-changes/)).
+So an older check on another branch no longer judges a pull request. This is
+GitHub's statement; it has not been tested on this repository.
 
-- keep `main` the only branch whose `marketplace-check` result is accepted.
-  The simple way is to delete every other branch and to allow no new one;
-- require the `marketplace-check` job on `main`;
-- turn on "Require a pull request before merging" for `main`.
+### Settings of `main`
+
+No file in this repository turns on a setting of GitHub. As read on 31 December
+2026, the rule set of `main`:
+
+- requires a pull request, with 0 approvals and no review from a code owner; a
+  pull request that Copilot opens and that is not attributed to a person needs
+  one approval;
+- requires that every review thread is resolved;
+- requires the `marketplace-check` job, as run by GitHub Actions, on a branch
+  that is up to date with `main`;
+- allows only squash merges, and refuses force pushes and the deletion of
+  `main`;
+- lets a repository administrator pass these rules. This is the owner's
+  override.
 
 Under the owner's ruling ("option 2", above), a valid entry change passes the
-required check, and this repository relies on no other approval for it; a change to any other file fails
-the check and is merged only with the owner's override. `CODEOWNERS` makes
-GitHub ask the owner for a review, and this page does not claim that the
-review stops a merge. This repository does not record which settings `main`
-has, and none of them has been tested on it.
+required check, and no other approval is needed for it, except in the Copilot
+case above; a change to any other file fails the check and is merged only with
+the owner's override. `CODEOWNERS` makes GitHub ask the owner for a review, but
+that review is not a condition of the merge.
+
+The settings name the required check only by its job name and GitHub Actions. So
+a job of the same name in another workflow could count too. A pull request can
+bring such a workflow, also one from a fork, though GitHub can hold its run
+until a maintainer approves it. This has not been tested. So before a merge,
+look at the list of changed files. A pull request that changes anything under
+`.github/` must fail the real check and needs the owner's override, whatever
+another result of the same name says. Keep no branch other than `main` longer
+than its pull request.
 
 The workflow also runs when a pull request is edited, so that a pull request
-whose base branch is changed to `main` is checked again, by the check of
-`main`. The next three statements are inferences about GitHub's behaviour.
-They have not been tested on this repository:
+whose base branch is changed to `main` is checked again. Two statements about
+this are inferences and have not been tested on this repository:
 
-- GitHub records a job result for the last commit of a pull request, so a
-  result from a run against another branch could count for `main`;
 - changing the base branch of a pull request starts the `edited` run;
 - the result of that run replaces the earlier result for the same commit.
 

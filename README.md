@@ -45,6 +45,11 @@ Type these commands in a Claude Code session, one at a time.
 From your shell, the same commands start with `claude plugin` instead of
 `/plugin`.
 
+To turn auto-update for a plugin on or off, type `/plugin`, open Marketplaces,
+then jposluns. If you see no switch there, auto-update may be off or managed on
+this computer. The switch counts for all plugins from jposluns, and a new
+version can run new things on your computer.
+
 In ChatGPT or Codex, a workspace adds the marketplace by importing the GitHub
 repository `jposluns/plugins`.
 

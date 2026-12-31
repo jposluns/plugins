@@ -109,9 +109,10 @@ Issues are public, so leave out anything private.
 
 Changes from others are welcome as pull requests, except to the three files of
 the list, `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS`: for
-those, open an issue with your idea. The check `marketplace-check` fails on such
-a pull request by design; the lead maintainer decides. An accepted pull request
-is merged here on GitHub, so your name stays on it.
+those, open an issue with your idea. The check `marketplace-check` fails by
+design on a pull request that changes any other file; the lead maintainer
+decides. An accepted pull request is merged here on GitHub, so your name stays
+on it.
 
 To report a security vulnerability in any of the projects or sites, email
 jeff@posluns.ca, encrypted if you wish with the OpenPGP key at

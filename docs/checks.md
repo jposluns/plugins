@@ -192,7 +192,10 @@ GitHub's statement; it has not been tested on this repository.
 No file in this repository turns on a setting of GitHub. As read on 31 December
 2026, the rule set of `main`:
 
-- requires a pull request, with 0 approvals and no review from a code owner;
+- requires a pull request, with 0 approvals and no review from a code owner; a
+  pull request that Copilot opens and that is not attributed to a person needs
+  one approval;
+- requires that every review thread is resolved;
 - requires the `marketplace-check` job, as run by GitHub Actions, on a branch
   that is up to date with `main`;
 - allows only squash merges, and refuses force pushes and the deletion of

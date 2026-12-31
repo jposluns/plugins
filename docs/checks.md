@@ -167,6 +167,14 @@ changed `tools/` and `.github/`, so it failed the entry-only step, and the owner
 merged it with the override. Every later change to a file other than the three
 lands in the same way.
 
+Three rules of the owner, from 31 December 2026:
+
+- a pull request that moves a plugin to a new version holds the full output of
+  the folder check;
+- when the required check is passed over, one written line in the pull request
+  says who looked, at what, and why;
+- the history of this repository is changed only for legal or privacy reasons.
+
 The job judges a pull request against `main` as it was when the job started,
 and nothing starts it again when `main` changes. Updating the branch starts a
 new run. The settings of `main` require the `marketplace-check` job on a branch

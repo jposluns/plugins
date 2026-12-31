@@ -13,10 +13,10 @@ secure, and accountable.
 | Project | What it gives you | Plugin here |
 |---|---|---|
 | [AIQT](https://aiqt.ai/) | Rules and controls that hold AI assistants to Accuracy, Integrity, Quality, and Trust | `aiqt` |
-| [OPFiles](https://opfiles.ai/) | An open standard for keeping a project's operational records as files in its repository, with a drift check | none; [install with a prompt](https://opfiles.ai/adopt/) |
+| [OPFiles](https://opfiles.ai/) | An open standard for keeping a project's operational records as files in its repository, with a drift check | none; OPFiles is [being prepared for release](https://opfiles.ai/install/). Please do not start a store with the copy on GitHub before then |
 | [CleanLanguage](https://cleanlanguage.ai/) | Writing rules that strip robotic tone, filler, and jargon from AI output and keep the facts intact | `cleanlanguage` |
 | [SecureConfig](https://secureconfig.ai/) | Hardening guides an AI assistant follows, verifies, and reports on | `secureconfig` |
-| [GRCLibrary](https://grclibrary.ai/) | Governance, risk, and compliance documents to cite and adopt, with framework mappings | none; [install with a prompt](https://posluns.ca/howto/#grclibrary) |
+| [GRCLibrary](https://grclibrary.ai/) | Governance, risk, and compliance documents to cite and adopt, with framework mappings | none; see its [install page](https://grclibrary.ai/install/) |
 | [AuditThis](https://auditthis.ai/) | An audit method and prompts for evidence-based, AI-assisted assessments | `auditthis` |
 | [VendorReplies](https://vendorreplies.ai/) | An assistant persona that drafts replies to cold vendor outreach | none; see its site |
 
@@ -44,6 +44,11 @@ Type these commands in a Claude Code session, one at a time.
 
 From your shell, the same commands start with `claude plugin` instead of
 `/plugin`.
+
+To turn auto-update for a plugin on or off, type `/plugin`, open Marketplaces,
+then jposluns. If you see no switch there, auto-update may be off or managed on
+this computer. The switch counts for all plugins from jposluns, and a new
+version can run new things on your computer.
 
 In ChatGPT or Codex, a workspace adds the marketplace by importing the GitHub
 repository `jposluns/plugins`.

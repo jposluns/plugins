@@ -1,20 +1,21 @@
 name: Marketplace check
 
-# This workflow runs on pull_request_target, so GitHub takes this file from the
-# base branch, and the job takes tools/ from the base branch too. A pull request
+# This workflow runs on pull_request_target. Since 8 December 2025 GitHub takes
+# this file always from the default branch, main, whatever the base branch of
+# the pull request is, and the job takes tools/ from main too. A pull request
 # cannot change the check that judges it.
 #
 # Rules for every later change to this file:
 #   - no step checks out, imports, sources or runs a file from the pull request;
 #   - the pull request's marketplace.json, README.md and SHA256SUMS are read
-#     from git as blobs and given to the base branch's checker as data;
+#     from git as blobs and given to main's checker as data;
 #   - the token stays at contents: read, no secret is used, and
 #     persist-credentials stays false.
 #
-# A marketplace-check result is for the base branch as it was when the run
-# started. Nothing in this file starts a new run when the base branch moves.
-# The branch protection of main must therefore require this check together
-# with "Require branches to be up to date before merging" (see docs/checks.md).
+# A marketplace-check result is for main as it was when the run started.
+# Nothing in this file starts a new run when main moves. The settings of main
+# must therefore require this check together with "Require branches to be up to
+# date before merging" (see docs/checks.md).
 # Owner ruling ("option 2"): a pull request that changes one or more of
 # .claude-plugin/marketplace.json, README.md and SHA256SUMS and no other file
 # passes this check when it passes every rule; the check lists each difference
@@ -23,12 +24,10 @@ name: Marketplace check
 # with write access can merge a pull request that passes (see docs/checks.md).
 #
 # The "edited" type is in the list for a pull request whose base branch is
-# changed: the run then starts again, with the workflow and the checker of the
-# new base branch. This is an inference about GitHub's behaviour and has not
-# been tested on this repository. "edited" also starts a run when only the
-# title or the text of the pull request changes; that run repeats the check.
-# A branch other than main can hold an older check, so main must be the only
-# branch whose marketplace-check result is accepted (see docs/checks.md).
+# changed: the run then starts again. This is an inference about GitHub's
+# behaviour and has not been tested on this repository. "edited" also starts a
+# run when only the title or the text of the pull request changes; that run
+# repeats the check.
 #
 # The main-check job runs on a push to main. It runs main's own checker on
 # main's own files. It cannot stop a merge; it shows a main that its own

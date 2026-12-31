@@ -27,7 +27,8 @@ What it checks:
 
   1. The file is valid JSON: UTF-8, no byte order mark, no duplicate keys,
      and no lone UTF-16 surrogate escape (\\ud800 to \\udfff) in a key or a
-     value, which strict JSON parsers refuse.
+     value, which strict JSON parsers refuse. Its objects and arrays are nested
+     at most 20 levels deep.
   2. The required fields are present: name, owner.name and plugins at the top
      level; name and source in every entry. The marketplace name is "jposluns"
      and owner.name is "Jeff Posluns", both exactly.
@@ -159,6 +160,8 @@ REPO_OWNER = "jposluns"
 
 MAX_MARKETPLACE_BYTES = 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
+# Rule 1. A list has 4 levels: the file, plugins, an entry, its source.
+MAX_NESTING = 20
 
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / ".claude-plugin" / "marketplace.json"
 DEFAULT_README = DEFAULT_PATH.parent.parent / "README.md"
@@ -248,9 +251,20 @@ def _parse_json(raw):
                               parse_constant=_no_constants)
     except (ValueError, RecursionError) as error:
         return None, "invalid JSON: {}".format(error)
+    if _nested_deeper_than(document, MAX_NESTING):
+        return None, "objects and arrays are nested more than {} levels deep".format(MAX_NESTING)
     if _has_surrogate(document):
         return None, "invalid JSON: a lone UTF-16 surrogate escape (\\ud800 to \\udfff)"
     return document, None
+
+
+def _nested_deeper_than(value, limit):
+    """True when objects and arrays are nested more than limit levels deep."""
+    level = [value]
+    for _ in range(limit):
+        level = [child for item in level if isinstance(item, (dict, list))
+                 for child in (item.values() if isinstance(item, dict) else item)]
+    return any(isinstance(item, (dict, list)) for item in level)
 
 
 def _has_surrogate(value):
@@ -932,6 +946,17 @@ def self_test():
             "lone UTF-16 surrogate")
     clean("a paired surrogate escape (an emoji)",
           json.loads(_raw(_doc()).replace(b'"Test list."', b'"ok \\ud83d\\ude00"')))
+    # The top level is level 1, so 19 objects in a field reach level 20.
+    def nested(levels):
+        return _raw(_doc()).replace(b'"Test list."', b'{"a":' * levels + b"1" + b"}" * levels)
+
+    refused("a description of 19 nested objects, because it is not text", nested(19),
+            '"description" must be text')
+    refused("a description of 20 nested objects", nested(20), "nested more than 20 levels deep")
+    refused("a description of 2,000 nested objects, with a base", nested(2000),
+            "nested more than 20 levels deep", _doc())
+    record("refuses a base file of 2,000 nested objects",
+           check_marketplace(_raw(_doc()), nested(2000))[0] == [BASE_PROBLEM])
     # Rules 2, 3, 10.
     document = _doc()
     document["name"] = "other"

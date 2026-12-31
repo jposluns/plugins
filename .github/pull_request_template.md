@@ -8,6 +8,8 @@
 A change to `tools/`, `.github/` or any file other than
 `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS` fails the
 required `marketplace-check` job and lands only with the owner's override.
+If the required check is passed over, the lead maintainer writes here who
+looked, at what, and why:
 
 Plugin name:
 Repository (`https://github.com/jposluns/<project>.git`):
@@ -76,8 +78,6 @@ including one that changes only the text of `README.md` and no entry; see
 
 If a box cannot be ticked, this is not an entry-only pull request. Say why and
 wait for the owner.
-
-If the required check is passed over, who looked, at what, and why:
 
 After the merge, the owner adds the `jposluns-plugins` row for the merged
 marketplace file to https://posluns.dev/hashes.txt by hand (see "Checksums" in

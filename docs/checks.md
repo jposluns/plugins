@@ -222,9 +222,10 @@ The settings name the required check only by its job name and GitHub Actions. So
 a job of the same name in another workflow could count too. A pull request can
 bring such a workflow, also one from a fork, though GitHub can hold its run
 until a maintainer approves it. This has not been tested. So before a merge,
-see that the result comes from the workflow `Marketplace check`, and that the
-pull request changes nothing under `.github/` that it does not name. Keep no
-branch other than `main` longer than its pull request.
+look at the list of changed files. A pull request that changes anything under
+`.github/` must fail the real check and needs the owner's override, whatever
+another result of the same name says. Keep no branch other than `main` longer
+than its pull request.
 
 The workflow also runs when a pull request is edited, so that a pull request
 whose base branch is changed to `main` is checked again. Two statements about

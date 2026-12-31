@@ -79,7 +79,7 @@ jobs:
         run: python3 -I -B tools/verify_plugin_folder.py --self-test
 
       # Fetch the pull request's commits into the object store. Nothing is
-      # checked out, so the work tree stays the base branch.
+      # checked out, so the work tree stays main.
       - name: Read the pull request's marketplace.json, README.md and SHA256SUMS as data
         shell: bash
         run: |
@@ -109,7 +109,7 @@ jobs:
 
       # pr-file-1 is the pull request's marketplace.json, pr-file-2 its
       # README.md and pr-file-3 its SHA256SUMS. README.md with no folder and
-      # .claude-plugin/marketplace.json are the base branch's own files, from
+      # .claude-plugin/marketplace.json are main's own files, from
       # the work tree. The checker refuses every source other than a
       # git-subdir folder of a jposluns GitHub repository pinned to a full
       # commit. With --base it prints one "difference: " line for each
@@ -164,7 +164,7 @@ jobs:
             exit 1
           fi
           {
-            echo "## Differences from the base branch"
+            echo "## Differences from main"
             echo
             echo "Pull request head: ${PR_HEAD_SHA}. Checker exit status: ${status}."
             echo
@@ -196,7 +196,7 @@ jobs:
           base="$(git rev-parse --verify 'HEAD^{commit}')"
           merge_base="$(git merge-base --all "$base" "$PR_HEAD_SHA" || true)"
           if ! [[ "$merge_base" =~ ^[0-9a-f]{40,64}$ ]]; then
-            echo "The pull request and the base branch must have exactly one merge base. Found:"
+            echo "The pull request and main must have exactly one merge base. Found:"
             printf '%s\n' "${merge_base:-none}"
             exit 1
           fi

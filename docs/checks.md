@@ -155,7 +155,8 @@ this README and no entry: the entry-only step accepts any of the three files
 alone, so such a pull request passes the required check too. The check
 cannot tell whether a pinned commit is a release, or whether its folder passed
 the release gate. Code-owner review does not stop such a merge: the settings of
-`main` ask for no approval (see "Settings of `main`").
+`main` ask for no approval, except in the Copilot case under "Settings of
+`main`".
 The job lists each difference in its job summary for whoever reviews the pull
 request; nothing in this repository makes anyone read it. The ruling is to be
 revisited once the right checks are fixed.
@@ -169,8 +170,8 @@ lands in the same way.
 
 Three rules of the owner, from 31 December 2026:
 
-- a pull request that moves a plugin to a new version holds the full output of
-  the folder check;
+- a pull request that adds a plugin or moves it to a new version holds the full
+  output of the folder check;
 - when the required check is passed over, one written line in the pull request
   says who looked, at what, and why;
 - the history of this repository is changed only for legal or privacy reasons.
@@ -212,15 +213,18 @@ No file in this repository turns on a setting of GitHub. As read on 31 December
   override.
 
 Under the owner's ruling ("option 2", above), a valid entry change passes the
-required check, and no other approval is needed for it; a change to any other
-file fails the check and is merged only with the owner's override. `CODEOWNERS`
-makes GitHub ask the owner for a review, but the review is not a condition of
-the merge.
+required check, and no other approval is needed for it, except in the Copilot
+case above; a change to any other file fails the check and is merged only with
+the owner's override. `CODEOWNERS` makes GitHub ask the owner for a review, but
+that review is not a condition of the merge.
 
 The settings name the required check only by its job name and GitHub Actions. So
-a job of the same name in a workflow on another branch could count too. Only
-someone with write access can add one. This has not been tested. Keep no branch
-other than `main` longer than its pull request.
+a job of the same name in another workflow could count too. A pull request can
+bring such a workflow, also one from a fork, though GitHub can hold its run
+until a maintainer approves it. This has not been tested. So before a merge,
+see that the result comes from the workflow `Marketplace check`, and that the
+pull request changes nothing under `.github/` that it does not name. Keep no
+branch other than `main` longer than its pull request.
 
 The workflow also runs when a pull request is edited, so that a pull request
 whose base branch is changed to `main` is checked again. Two statements about

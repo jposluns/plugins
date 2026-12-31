@@ -77,6 +77,8 @@ including one that changes only the text of `README.md` and no entry; see
 If a box cannot be ticked, this is not an entry-only pull request. Say why and
 wait for the owner.
 
+If the required check is passed over, who looked, at what, and why:
+
 After the merge, the owner adds the `jposluns-plugins` row for the merged
 marketplace file to https://posluns.dev/hashes.txt by hand (see "Checksums" in
 `docs/checks.md`). That row is not part of this pull request, and no check enforces

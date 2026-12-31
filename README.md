@@ -79,9 +79,10 @@ SecureConfig, AuditThis and CleanLanguage also publish their plugin as a
 release zip. To check a zip, look for its `release` row in the same hashes
 list. The head of that list says what each project's digest covers.
 
-If a checksum does not match, do not install from that copy. Get a fresh copy
-and compare again. If it still does not match, do not use it, and report it;
-see [Help](#help).
+A missing row is not a mismatch. If a checksum does not match, do not install
+from that copy. Check first what the digest covers, then get a fresh copy and
+compare again. If it still does not match, do not use it, and report it
+privately, by email or with the private form; see [Help](#help).
 
 ## Checksums
 
@@ -108,8 +109,9 @@ Issues are public, so leave out anything private.
 
 Changes from others are welcome as pull requests, except to the three files of
 the list, `.claude-plugin/marketplace.json`, `README.md` and `SHA256SUMS`: for
-those, open an issue with your idea. An accepted pull request is merged here on
-GitHub, so your name stays on it.
+those, open an issue with your idea. The check `marketplace-check` fails on such
+a pull request by design; the lead maintainer decides. An accepted pull request
+is merged here on GitHub, so your name stays on it.
 
 To report a security vulnerability in any of the projects or sites, email
 jeff@posluns.ca, encrypted if you wish with the OpenPGP key at

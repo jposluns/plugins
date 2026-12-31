@@ -162,6 +162,7 @@ MAX_MARKETPLACE_BYTES = 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
 # Rule 1. A list has 4 levels: the file, plugins, an entry, its source.
 MAX_NESTING = 20
+TOO_DEEP = "objects and arrays are nested more than {} levels deep".format(MAX_NESTING)
 
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / ".claude-plugin" / "marketplace.json"
 DEFAULT_README = DEFAULT_PATH.parent.parent / "README.md"
@@ -249,10 +250,12 @@ def _parse_json(raw):
     try:
         document = json.loads(text, object_pairs_hook=_no_duplicate_keys,
                               parse_constant=_no_constants)
-    except (ValueError, RecursionError) as error:
+    except RecursionError:
+        return None, TOO_DEEP
+    except ValueError as error:
         return None, "invalid JSON: {}".format(error)
     if _nested_deeper_than(document, MAX_NESTING):
-        return None, "objects and arrays are nested more than {} levels deep".format(MAX_NESTING)
+        return None, TOO_DEEP
     if _has_surrogate(document):
         return None, "invalid JSON: a lone UTF-16 surrogate escape (\\ud800 to \\udfff)"
     return document, None
@@ -947,12 +950,18 @@ def self_test():
     clean("a paired surrogate escape (an emoji)",
           json.loads(_raw(_doc()).replace(b'"Test list."', b'"ok \\ud83d\\ude00"')))
     # The top level is level 1, so 19 objects in a field reach level 20.
-    def nested(levels):
-        return _raw(_doc()).replace(b'"Test list."', b'{"a":' * levels + b"1" + b"}" * levels)
+    def nested(levels, start=b'{"a":', end=b"}"):
+        return _raw(_doc()).replace(b'"Test list."', start * levels + b"1" + end * levels)
 
     refused("a description of 19 nested objects, because it is not text", nested(19),
             '"description" must be text')
     refused("a description of 20 nested objects", nested(20), "nested more than 20 levels deep")
+    refused("a description of 20 nested arrays", nested(20, b"[", b"]"),
+            "nested more than 20 levels deep")
+    refused("a description of 150,000 nested objects", nested(150000),
+            "nested more than 20 levels deep")
+    refused("a description of 500,000 nested arrays", nested(500000, b"[", b"]"),
+            "nested more than 20 levels deep")
     refused("a description of 2,000 nested objects, with a base", nested(2000),
             "nested more than 20 levels deep", _doc())
     record("refuses a base file of 2,000 nested objects",

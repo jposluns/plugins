@@ -214,7 +214,7 @@ They have not been tested on this repository:
 
 The workflow pins the two actions that it uses, `actions/checkout` and
 `actions/setup-python`, to full commit SHAs; the comments beside them name the
-version tags (v4 and v5). The job's token can read the repository's contents
+version tags. The job's token can read the repository's contents
 and nothing more, and the job uses no secret.
 
 ## Checksums

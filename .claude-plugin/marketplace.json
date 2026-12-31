@@ -3,7 +3,7 @@
   "owner": {
     "name": "Jeff Posluns"
   },
-  "description": "Plugins for the jposluns projects. Each entry is a folder of the project's GitHub repository, pinned to a full release commit.",
+  "description": "Plugins for the jposluns projects. Each entry is a folder of the project's GitHub repository, pinned to a full commit SHA.",
   "plugins": [
     {
       "name": "secureconfig",

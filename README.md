@@ -16,7 +16,7 @@ secure, and accountable.
 | [OPFiles](https://opfiles.ai/) | An open standard for keeping a project's operational records as files in its repository, with a drift check | none; OPFiles is [being prepared for release](https://opfiles.ai/install/). Please do not start a store with the copy on GitHub before then |
 | [CleanLanguage](https://cleanlanguage.ai/) | Writing rules that strip robotic tone, filler, and jargon from AI output and keep the facts intact | `cleanlanguage` |
 | [SecureConfig](https://secureconfig.ai/) | Hardening guides an AI assistant follows, verifies, and reports on | `secureconfig` |
-| [GRCLibrary](https://grclibrary.ai/) | Governance, risk, and compliance documents to cite and adopt, with framework mappings | none; [install with a prompt](https://posluns.ca/howto/#grclibrary) |
+| [GRCLibrary](https://grclibrary.ai/) | Governance, risk, and compliance documents to cite and adopt, with framework mappings | none; see its [install page](https://grclibrary.ai/install/) |
 | [AuditThis](https://auditthis.ai/) | An audit method and prompts for evidence-based, AI-assisted assessments | `auditthis` |
 | [VendorReplies](https://vendorreplies.ai/) | An assistant persona that drafts replies to cold vendor outreach | none; see its site |
 

@@ -97,10 +97,10 @@ and commit of each plugin, as they are at this commit.
 <!-- checksums:begin -->
 | Source | What it is | Pin |
 |---|---|---|
-| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `44f88bbecc42b191e608295410381b2844fa99665e0ed0bdda8b80c27733b73b` |
+| `.claude-plugin/marketplace.json` | the marketplace file | SHA-256 `f3d5da5d64d9bb7cd820c2ef2de08da778dfe82efbbb692ffc08851b030b3ee0` |
 | `jposluns/secureconfig`, folder `plugin` | the `secureconfig` plugin | commit `9760728d03b392fe9d051f4c102479ea7da0728f` |
 | `jposluns/auditthis`, folder `plugin/auditthis` | the `auditthis` plugin | commit `a7988b40b319b3f99666ad24b2ec376f92730653` |
-| `jposluns/cleanlanguage`, folder `cleanlanguage` | the `cleanlanguage` plugin | commit `82d4838b58b3e868aeb3ff303c2e8f91d1918500` |
+| `jposluns/cleanlanguage`, folder `cleanlanguage` | the `cleanlanguage` plugin | commit `7e5329c47d5d93a09463b5e390a2418db94a20ed` |
 | `jposluns/guardrails`, folder `plugin/aiqt` | the `aiqt` plugin | commit `01c8e712d349bd44b06aae3bb81d04f705bec1fb` |
 <!-- checksums:end -->
 
